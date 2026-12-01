@@ -152,19 +152,62 @@ export async function przeniesRozliczeniaZamowien() {
 
 // ───────────── automatycznie: numer zamówienia w tytule przelewu ─────────────
 
-// Numer zamówienia: KOD-RRRR-NNNN (np. T4-2026-0012, G1-2026-0003, W-2026-0001). W tytule bywa bez myślników,
-// ze spacjami albo bez zer z przodu („t4 2026 12”, „T420260012”) – liczy się tylko numer istniejącego zamówienia.
+// Numery zamówień:
+//  • nowe NNNN-MMRR-KOD (np. 0007-1226-D9, 0001-0127-W) – licznik od 0001 co miesiąc, kod urządzenia na końcu;
+//  • stare KOD-RRRR-NNNN (np. T4-2026-0012, W-2026-0001).
+// W tytule bywają bez myślników, ze spacjami albo bez zer z przodu – liczy się tylko numer istniejącego zamówienia.
 const WZOR_NUMERU = /(?<![A-Z0-9])([A-Z][A-Z0-9]{0,3})[\s\-_/.]{0,2}(20\d\d)[\s\-_/.]{0,2}(\d{1,4})(?!\d)/gi;
+const WZOR_NOWEGO = /(?<![A-Z0-9,.])(\d{1,4})[\s\-_/.]{1,2}(0[1-9]|1[0-2])(\d{2})(?:[\s\-_/.]{1,2}([A-Z][A-Z0-9]{0,3}))?(?![A-Z0-9])/gi;
+const NOWY_ID = /^(\d{1,6})-(\d{2})(\d{2})-([A-Z][A-Z0-9]{0,3})$/i;
+const nowyNumer = id => { const m = String(id).match(NOWY_ID); return m ? { n: Number(m[1]), mies: m[2] + m[3], kod: m[4].toUpperCase() } : null; };
+const tekstWplywu = t => [t.opis, t.kontrahent, t.surowy_wiersz].filter(Boolean).join(' ');
+
+/** Zamówienia jednoznacznie wskazane w tytule: pełny numer (nowy z kodem urządzenia albo stary). */
 export function zamowieniaWTytule(t) {
-  const tekst = [t.opis, t.kontrahent, t.surowy_wiersz].filter(Boolean).join(' ');
-  if (!/20\d\d/.test(tekst)) return [];
+  const tekst = tekstWplywu(t);
   const wynik = [];
-  for (const m of tekst.matchAll(WZOR_NUMERU)) {
+  const dodaj = z => { if (z && z.status !== 'anulowane' && !wynik.includes(z)) wynik.push(z); };
+  if (/20\d\d/.test(tekst)) for (const m of tekst.matchAll(WZOR_NUMERU)) {
     const id = `${m[1].toUpperCase()}-${m[2]}-${m[3].padStart(4, '0')}`;
-    const z = dane.zamowienia.find(x => String(x.id).toUpperCase() === id && x.status !== 'anulowane');
-    if (z && !wynik.includes(z)) wynik.push(z);
+    dodaj(dane.zamowienia.find(x => String(x.id).toUpperCase() === id));
+  }
+  for (const m of tekst.matchAll(WZOR_NOWEGO)) {
+    if (!m[4]) continue;
+    const n = Number(m[1]), mies = m[2] + m[3], kod = m[4].toUpperCase();
+    dodaj(dane.zamowienia.find(x => { const w = nowyNumer(x.id); return w && w.n === n && w.mies === mies && w.kod === kod; }));
   }
   return wynik;
+}
+
+/**
+ * Krótki numer w tytule – klient wpisał samo „0007” (BLIK, Revolut) albo „0007-1226” bez kodu urządzenia.
+ * Kandydaci: nieopłacone zamówienia (nie gotówkowe) z tym numerem, złożone najwyżej DNI_KROTKI dni przed wpływem
+ * (przy „0007-1226” – tylko z grudnia 2026). Zamówienie jest wybierane tylko wtedy, gdy DOKŁADNIE JEDNO z nich ma
+ * do zapłaty tyle, ile wynosi wpływ – inaczej wpływ czeka na ręczne rozliczenie. Dzięki temu „0007” z listopada
+ * i „0007” z grudnia się nie mylą: różnią się kwotą, a gdy kwota jest ta sama – nic nie dzieje się samo.
+ */
+const DNI_KROTKI = 45;
+function zamowienieKrotkimNumerem(t, zamDoPar, resztaW) {
+  const tytul = String(t.opis || '');
+  let numery = [], mies = '';
+  const pelne = [...tytul.matchAll(WZOR_NOWEGO)];   // „0007-1226” (bez kodu albo z kodem, którego nie ma)
+  if (pelne.length === 1) { numery = [Number(pelne[0][1])]; mies = pelne[0][2] + pelne[0][3]; }
+  else {
+    // samodzielna liczba 1–4 cyfr w tytule (np. „0007”, „zam. 7”, „0007 Anna Nowak”) – dokładnie jedna
+    const liczby = [...tytul.matchAll(/(?<![\dA-Z,.\-/])\d{1,4}(?![\dA-Z,.\-/])/gi)].map(m => Number(m[0])).filter(n => n > 0);
+    if (new Set(liczby).size !== 1) return null;
+    numery = [liczby[0]];
+  }
+  const kandydaci = dane.zamowienia.filter(z => {
+    const w = nowyNumer(z.id);
+    if (!w || !numery.includes(w.n) || (mies && w.mies !== mies) || z.status === 'anulowane') return false;
+    const dni = roznicaDni(t.data_operacji, String(z.data || '').slice(0, 10));
+    return dni >= 0 && dni <= DNI_KROTKI;
+  }).map(z => ({ z, d: zamDoPar.get(String(z.id)) || paragonZZamowienia(z) }))
+    .filter(({ d }) => num(d.brutto) > 0 && !gotowkowy(d) && zostaloParagonu(d) > 0.004);
+  const zgodne = kandydaci.filter(({ z, d }) => Math.abs(zostaloParagonu(d) - resztaW) < 0.01
+    || (t.waluta === 'EUR' && num(z.suma_eur) > 0 && Math.abs(num(t.kwota) - num(z.suma_eur)) < 0.01 && !rozliczonoParagonu(kluczParagonu(d))));
+  return zgodne.length === 1 ? zgodne[0].z : null;
 }
 
 /**
@@ -177,9 +220,10 @@ export async function rozliczPoNumerach() {
   const { zamDoPar } = paryZamowienParagonow();
   const zostP = new Map(), wiersze = [];
   for (const t of otwarteWplywy()) {
-    const zam = zamowieniaWTytule(t);
-    if (!zam.length) continue;
     let resztaW = zostaloWplywu(t);
+    let zam = zamowieniaWTytule(t), krotki = false;
+    if (!zam.length) { const z = zamowienieKrotkimNumerem(t, zamDoPar, resztaW); if (z) { zam = [z]; krotki = true; } }
+    if (!zam.length) continue;
     for (const z of zam) {
       const d = zamDoPar.get(String(z.id)) || paragonZZamowienia(z);
       if (!(num(d.brutto) > 0) || gotowkowy(d)) continue;            // gotówkowe rozlicza kasa
@@ -190,7 +234,7 @@ export async function rozliczPoNumerach() {
       const kwota = zaokr(Math.min(resztaW, resztaP));
       if (kwota <= 0.004) continue;
       wiersze.push({ ...zParagonem(t, d, kwota, 'numer zamówienia'), id,
-        uwagi: `${d.numer}${d.zamowienie ? ' (zamówienie)' : ` (${[d.podmiot, d.magazyn_symbol].filter(Boolean).join(' ')}) – zamówienie ${z.id}`} · numer w tytule przelewu` });
+        uwagi: `${d.numer}${d.zamowienie ? ' (zamówienie)' : ` (${[d.podmiot, d.magazyn_symbol].filter(Boolean).join(' ')}) – zamówienie ${z.id}`} · ${krotki ? 'krótki numer w tytule, zgodna kwota' : 'numer w tytule przelewu'}` });
       resztaW = zaokr(resztaW - kwota);
       zostP.set(k, zaokr(resztaP - kwota));
       if (resztaW <= 0.004) break;
