@@ -46,7 +46,7 @@ function nowyFormularz(zostaw = {}) {
     zalaczniki: [],
     powtarzanie: 'miesiąc', co_ile: '1', data_koniec: '', subskrypcja: false,
     pozyczka: {
-      rodzaj: 'udzielona', zwrot: 'jednorazowo', termin: dodajDni(dzis, 30), liczba_rat: '3', co_ile: '1',
+      rodzaj: 'udzielona', zwrot: 'jednorazowo', termin: dzis, liczba_rat: '3', co_ile: '1',
       powtarzanie: 'miesiąc', pierwsza_rata: przesunDate(dzis, 'miesiąc', 1), konto_splat: '',
     },
     podpowiedz: '', nbp: {},

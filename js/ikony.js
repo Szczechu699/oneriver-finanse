@@ -21,6 +21,9 @@ const SCIEZKI = {
   kategorie: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><circle cx="17.5" cy="7.5" r="3.5"/><path d="M4 20l3.5-6 3.5 6z"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   tytuly: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
   cele: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/>',
+  osoby: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.5a3.3 3.3 0 0 1 0 6.6M18 14.6c2 .7 3.2 2.5 3.5 5.4"/>',
+  zgloszenia: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3.5M12 13.6v.1"/>',
+  rejestr: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v2h6V3M8.5 10h7M8.5 14h7M8.5 18h4"/>',
 };
 
 export const ikonaSvg = (nazwa, klasa = 'ik') =>

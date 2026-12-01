@@ -50,6 +50,7 @@ function renderHub() {
     ['tytuly', 'Tytuły', '#tytuly', `${tytuly().length} ${odmiana(tytuly().length, 'tytuł', 'tytuły', 'tytułów')} z kategorią`],
     ['budzety', 'Budżety i cele', '#budzety', ''],
     ['pozyczki', 'Pożyczki', '#pozyczki', ''],
+    ['osoby', 'Osoby do przelewów', '#osoby', 'nazwa w przelewie, numer rachunku'],
     ['subskrypcje', 'Subskrypcje', '#subskrypcje', ''],
     ['ustawienia', 'Ustawienia', '#ustawienia', 'połączenie, synchronizacja'],
   ];

@@ -287,9 +287,9 @@ export function renderPlanowane() {
     ${stan.panel ? panelFiltrow() : ''}
     ${zaznaczone.length ? `<div class="pasek-masowy">
       <span>Zaznaczone: <b>${zaznaczone.length}</b> · razem <b>${esc(kwotaTxt(sumaZazn))}</b></span>
-      <button type="button" class="przycisk-maly" data-akcja="przelew-zbiorczy">Przelew zbiorczy z kodem QR</button>
+      <button type="button" class="przycisk-maly" data-akcja="przelew-zbiorczy">Rozlicz zaznaczone – przelew QR albo gotówka</button>
       <button type="button" class="przycisk-maly drugorzedny" data-akcja="odznacz">Odznacz</button>
-    </div>` : '<p class="podpowiedz">Kilka płatności do jednej osoby (np. wynagrodzenie i zwrot za zakupy)? Zaznacz je i wygeneruj jeden przelew z kodem QR.</p>'}
+    </div>` : '<p class="podpowiedz">Kilka płatności do jednej osoby (np. wynagrodzenie i zwrot za zakupy)? Zaznacz je i rozlicz razem – jednym przelewem z kodem QR albo gotówką.</p>'}
     ${dni.size ? [...dni.entries()].map(([d, lst]) => `
       <section class="dzien ${d < dzis ? 'po-terminie' : ''}">
         <h2>${esc(dataSlownie(d))} <span>${esc(relatywnie(d))}</span></h2>

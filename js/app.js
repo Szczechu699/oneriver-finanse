@@ -19,6 +19,9 @@ import { ekran as ekranDziennika } from './dziennik.js';
 import { ekran as ekranImportu } from './importy.js';
 import { ekran as ekranRozliczen } from './rozliczenia.js';
 import { ekran as ekranKasy } from './kasa.js';
+import { ekran as ekranOsob } from './osoby.js';
+import { ekran as ekranRejestru } from './rejestr.js';
+import { ekran as ekranZgloszen, zapamietajEkran } from './zgloszenia.js';
 
 // Pozycje menu: [trasa, etykieta, ikona, na telefonie w dolnym pasku?]
 const MENU = [
@@ -35,6 +38,7 @@ const MENU = [
   ['dane', 'Edytuj dane', 'dane', false],
   ['dziennik', 'Dziennik zdarzeń', 'dziennik', false],
   ['ustawienia', 'Ustawienia', 'ustawienia', false],
+  ['zgloszenia', 'Zgłoś problem / pomysł', 'zgloszenia', false],
 ];
 
 // Trasa → [ekran, zakładka menu]
@@ -47,6 +51,7 @@ const TRASY = {
   dane: [ekranDane, 'dane'], konta: [ekranKonta, 'dane'], konto: [ekranKonto, 'dane'],
   kategorie: [ekranKategorie, 'dane'], kategoria: [ekranKategoria, 'dane'], tytuly: [ekranTytuly, 'dane'],
   ustawienia: [ekranUstawien, 'ustawienia'], dziennik: [ekranDziennika, 'dziennik'], import: [ekranImportu, 'import'], rozliczenia: [ekranRozliczen, 'rozliczenia'], rozliczenie: [ekranRozliczen, 'rozliczenia'], kasa: [ekranKasy, 'rozliczenia'],
+  rejestr: [ekranRejestru, 'rozliczenia'], osoby: [ekranOsob, 'dane'], zgloszenia: [ekranZgloszen, 'zgloszenia'],
 };
 
 let aktywny = null;
@@ -71,6 +76,7 @@ function render() {
   }
 
   const [ekran, zakladka] = TRASY[widok];
+  if (widok !== 'zgloszenia') zapamietajEkran(location.hash, MENU.find(m => m[0] === zakladka)?.[1] || widok);
   aktywny = ekran;
   $$('.menu a').forEach(a => {
     if (a.dataset.widok === zakladka) a.setAttribute('aria-current', 'page');

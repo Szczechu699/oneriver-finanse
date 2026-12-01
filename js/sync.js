@@ -21,6 +21,8 @@ export const KLUCZE = {
   KASA_LICZENIA: r => String(r.id),     // liczenia kasy (Elsterska, Grażynka, wydarzenia)
   BUDZET_POZYCJE: r => String(r.id),    // pozycje budżetu wydarzenia (koszty i przychody)
   USTAWIENIA: r => String(r.id),        // wspólne ustawienia ze Stoiskiem (lista wydarzeń: id „wydarzenie:…”)
+  ROZLICZENIA_OSOB: r => String(r.id),  // rejestr rozliczeń z ludźmi (pożyczki, wypłaty): RZ-0001/2026
+  ZGLOSZENIA: r => String(r.id),        // zgłoszenia problemów i pomysłów z aplikacji
 };
 let kartyPobierane = Object.keys(KLUCZE);
 
@@ -85,7 +87,7 @@ async function podmienZnacznik(plikId, url, nazwaNaDysku) {
   const znacznik = 'oczekuje:' + plikId;
   const podmien = tekst => String(tekst).split('\n')
     .map(l => (l.includes(znacznik) ? `${nazwaNaDysku ? nazwaNaDysku.replace(/\|/g, '-') : l.split(' | ')[0]} | ${url}` : l)).join('\n');
-  for (const karta of ['TRANSAKCJE', 'PLANOWANE']) {
+  for (const karta of ['TRANSAKCJE', 'PLANOWANE', 'ZGLOSZENIA']) {
     const zmienione = (await db.wiersze(karta))
       .filter(w => String(w.zalacznik || '').includes(znacznik))
       .map(w => ({ ...w, zalacznik: podmien(w.zalacznik) }));

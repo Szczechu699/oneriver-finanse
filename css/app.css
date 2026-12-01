@@ -1023,3 +1023,78 @@ tr.wycofany td { opacity: .6; }
 #okno textarea[name="z-opis"] { width: 100%; font: inherit; }
 .kod-qr { display: flex; justify-content: center; background: #fff; border-radius: 12px; padding: 8px; }
 .kod-qr img { max-width: min(100%, 420px); height: auto; image-rendering: pixelated; }
+
+/* ── telefon: nic nie wychodzi poza ekran (0.20) ── */
+body { overflow-wrap: break-word; }
+#widok { overflow-x: clip; min-width: 0; }
+.ekran { min-width: 0; }
+select, input, textarea { max-width: 100%; }
+.rzad > *, .pole { min-width: 0; }
+.przelacznik, .male-przel { white-space: normal; }
+/* długie teksty: dwie linie, całość po dotknięciu (poza wierszami-linkami) albo w edycji */
+.tytul, .opis, .opis-rozl > span, .opis-rozl > b { overflow-wrap: anywhere; }
+.dzien .tytul, .wiersz-planu .tytul { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dzien .opis, .wiersz-planu .opis { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.przytnij { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
+.przytnij.rozwiniety { display: block; -webkit-line-clamp: unset; }
+.etykieta-konta, .etykieta-kategorii, .etykieta-winien, .znacznik { max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .podsumowanie { gap: 6px; }
+  .podsumowanie div { padding: 9px 10px; min-width: 0; }
+  .podsumowanie dt { font-size: 12.5px; }
+  .podsumowanie dd { font-size: clamp(14px, 4.4vw, 20px); overflow-wrap: anywhere; }
+  /* wiersz transakcji: kwota obok tytułu, etykiety pod spodem na całą szerokość */
+  .dzien li a { grid-template-columns: 38px 1fr auto; gap: 4px 10px; align-items: start; padding: 10px 12px; }
+  .dzien li a:has(.pole-wyboru) { grid-template-columns: 26px 38px 1fr auto; }
+  .dzien li a .ikona { width: 38px; height: 38px; font-size: 18px; grid-row: 1 / span 3; }
+  .dzien li a .pole-wyboru { grid-row: 1 / span 3; align-self: center; }
+  .dzien li a .srodek { display: contents; }
+  .dzien li a .srodek > .tytul { grid-row: 1; grid-column: -3 / -2; }
+  .dzien li a .srodek > :not(.tytul) { grid-column: -3 / -1; }
+  .dzien li a .kwota-wiersza { grid-row: 1; grid-column: -2; font-size: 16px; text-align: right; }
+  .zakladki-rozl a { padding: 7px 11px; font-size: 13.5px; }
+}
+@media (max-width: 560px) {
+  .szukaj-rozl { min-width: 0; width: 100%; }
+  select[name=powod], select[name=zrodlo-sprzedazy] { width: 100%; }
+}
+@media (max-width: 560px) {
+  .pasek-zaznaczenia .przyciski { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pasek-zaznaczenia .przyciski button { min-height: 38px; padding: 4px 8px; font-size: 14px; }
+  .dzien .tytul { hyphens: auto; }
+}
+
+/* ── osoby do przelewów, rejestr rozliczeń, zgłoszenia (0.20) ── */
+.wiersz-osoby { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--linia); }
+.dzien ul > .wiersz-osoby:first-child { border-top: 0; }
+.wiersz-osoby .srodek { display: grid; gap: 3px; min-width: 0; }
+.wiersz-osoby .tytul { font-weight: 700; }
+.wiersz-osoby .opis { color: var(--szary); font-size: 14px; }
+.wiersz-osoby .znacznik { justify-self: start; text-decoration: none; }
+.nr-rachunku { font-family: var(--font-liczby); font-variant-numeric: tabular-nums; letter-spacing: .02em; overflow-wrap: anywhere; }
+.dane-osoby:not(:empty) { display: grid; gap: 2px; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: var(--papier-2); }
+.filtry-rejestru { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 560px; }
+.podsumowanie-rejestru { margin-top: 10px; }
+.lista-rejestru, .lista-zgloszen { list-style: none; margin: 14px 0 0; padding: 0; background: var(--papier); border: 1px solid var(--linia); border-radius: var(--r); }
+.wpis-rejestru, .zgloszenie { border-top: 1px solid var(--linia); }
+.wpis-rejestru:first-child, .zgloszenie:first-child { border-top: 0; }
+.wpis-rejestru summary, .wpis-rejestru.pojedynczy > a, .zgloszenie summary { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start; padding: 12px 14px; cursor: pointer; color: inherit; text-decoration: none; list-style: none; }
+.wpis-rejestru summary::-webkit-details-marker, .zgloszenie summary::-webkit-details-marker { display: none; }
+.wpis-rejestru .srodek, .zgloszenie .srodek { display: grid; gap: 3px; min-width: 0; }
+.wpis-rejestru .tytul, .zgloszenie .tytul { font-weight: 700; }
+.wpis-rejestru .opis, .zgloszenie .opis { color: var(--szary); font-size: 14px; }
+.wpis-rejestru details[open] summary, .zgloszenie details[open] summary { background: var(--papier-2); }
+.wpis-rejestru details > :not(summary), .tresc-zgloszenia { margin: 10px 14px 14px; }
+.wpis-rejestru.pojedynczy .tytul { font-weight: 600; }
+.wpis-rejestru .kwota-wiersza { font-family: var(--font-liczby); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.znacznik-statusu { font-weight: 700; }
+.status-nowe .znacznik-statusu { background: color-mix(in srgb, var(--kukurydza) 40%, transparent); }
+.status-zrobione .znacznik-statusu { background: color-mix(in srgb, var(--rzeka) 25%, transparent); }
+.status-zrobione .tytul, .status-odrzucone .tytul { color: var(--szary); }
+.przycisk-pliku { display: inline-flex; align-items: center; cursor: pointer; justify-self: start; }
+.lista-plikow { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.lista-plikow li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .filtry-rejestru { grid-template-columns: 1fr; } }
+.pasek-masowy button { white-space: normal; text-align: left; max-width: 100%; }
+[hidden] { display: none !important; }
+.wpis-rejestru .opis, .wiersz-osoby .opis, .zgloszenie .opis, .zgloszenie .tytul { white-space: normal; overflow-wrap: anywhere; }

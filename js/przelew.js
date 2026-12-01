@@ -3,30 +3,21 @@
 //   NIP|kraj|numer rachunku (26 cyfr)|kwota w groszach (6 cyfr)|nazwa odbiorcy (≤20)|tytuł (≤32)|||
 // Po „Zapłacone” każda pozycja dostaje własną transakcję (z kategorią / spłatą pożyczki), wszystkie ze wspólnym
 // podzial_id – import wyciągu łączy je z jednym przelewem po sumie części.
-// Numery rachunków odbiorców: Słownik, lista „odbiorcy” (nazwa = kontrahent, atrybuty: iban, nazwa_przelewu).
+// Dane osób: „Osoby do przelewów” (osoby.js, Słownik „odbiorcy”). Sposób „Gotówka” – bez kodu QR i danych banku.
+// Każde rozliczenie dostaje numer RZ-0001/2026 i wiersz w karcie ROZLICZENIA_OSOB (rejestr rozliczeń, rejestr.js).
 
 import qrcode from '../vendor/qrcode/qrcode.js';
 import * as sync from './sync.js';
 import { $, esc, zaokr, kwotaTxt, dataLok, dataKrotko, uuid, liczba, liczbaNaTekst, odmiana, toast, okno } from './util.js';
 import { dane, wczytajDane, konta, nastepnyTermin, statusDlaKonta, kierunekPlanu } from './dane.js';
 import { dodajSplate, doZaplatyRaty } from './pozyczki.js';
+import { cyfryRachunku, ladnyRachunek, poprawnyRachunek, osobyDoPrzelewow, atrybutyOsoby, znajdzOsobe, zapiszOsobe } from './osoby.js';
 
 const MAKS_GROSZE = 999999;               // pole kwoty w kodzie ZBP ma 6 cyfr (do 9 999,99 zł)
 
 const bezOgonkow = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L')
   .replace(/[|\r\n\t]/g, ' ').replace(/\s{2,}/g, ' ').trim();
-export const cyfryRachunku = s => String(s || '').replace(/^PL/i, '').replace(/\D/g, '');
-const ladnyRachunek = s => cyfryRachunku(s).replace(/^(\d{2})(\d{4})(\d{4})(\d{4})(\d{4})(\d{4})(\d{4})$/, '$1 $2 $3 $4 $5 $6 $7');
-
-/** Poprawny polski numer rachunku (NRB): 26 cyfr i suma kontrolna IBAN. */
-export function poprawnyRachunek(s) {
-  const c = cyfryRachunku(s);
-  if (c.length !== 26) return false;
-  const przest = c.slice(2) + '2521' + c.slice(0, 2);     // PL = 25 21
-  let r = 0;
-  for (const z of przest) r = (r * 10 + Number(z)) % 97;
-  return r === 1;
-}
+export { cyfryRachunku, poprawnyRachunek };
 
 export function tekstKodu({ rachunek, grosze, nazwa, tytul, nip = '' }) {
   return [String(nip).replace(/\D/g, ''), 'PL', cyfryRachunku(rachunek), grosze > MAKS_GROSZE ? '' : String(grosze).padStart(6, '0'),
@@ -44,20 +35,16 @@ export function kwotaPozycji(p) {
   return Number(p.kwota) || 0;
 }
 
-// ── odbiorcy (Słownik „odbiorcy”) ──
+// ── numer rozliczenia ──
 
-const normNazwa = s => bezOgonkow(s).toLowerCase();
-const odbiorcy = () => dane.slownik.filter(x => x.lista === 'odbiorcy' && x.aktywna !== false && String(x.aktywna) !== 'FALSE');
-const atrybutyOdb = o => { try { return JSON.parse(o.atrybuty || '{}'); } catch { return {}; } };
-function znajdzOdbiorce(nazwa) {
-  const n = normNazwa(nazwa);
-  return n ? odbiorcy().find(o => normNazwa(o.nazwa) === n) : null;
-}
-async function zapamietajOdbiorce(nazwa, rachunek, nazwaPrzelewu) {
-  const ist = znajdzOdbiorce(nazwa);
-  const atr = { ...(ist ? atrybutyOdb(ist) : {}), iban: cyfryRachunku(rachunek), nazwa_przelewu: nazwaPrzelewu };
-  await sync.zapisz('SLOWNIK', [{ ...(ist || { lista: 'odbiorcy', id: 'ODB-' + uuid().slice(0, 8), nazwa, rodzic: '', aktywna: true, kolejnosc: odbiorcy().length + 1 }),
-    atrybuty: JSON.stringify(atr) }]);
+/** Następny numer w roku: RZ-0001/2026. */
+export function numerRozliczenia(data = dataLok()) {
+  const rok = data.slice(0, 4);
+  const max = (dane.rozliczeniaOsob || []).reduce((m, r) => {
+    const x = /^RZ-(\d+)\/(\d{4})$/.exec(String(r.numer || ''));
+    return x && x[2] === rok ? Math.max(m, Number(x[1])) : m;
+  }, 0);
+  return `RZ-${String(max + 1).padStart(4, '0')}/${rok}`;
 }
 
 // ── kod QR ──
@@ -81,7 +68,7 @@ function rysujQR(tekst, skala = 8) {
 function obrazek(qr, d) {
   const W = Math.max(qr.width, 720), pad = 28;
   const linie = [
-    ['b', d.nazwaPrzelewu], ['', ladnyRachunek(d.rachunek)], ['b', kwotaTxt(d.suma)], ['', 'Tytuł: ' + d.tytul], ['', ''],
+    ['b', d.nazwaPrzelewu], ['', ladnyRachunek(d.rachunek)], ['b', kwotaTxt(d.suma)], ['', 'Tytuł: ' + d.tytul], ['s', d.numer + (d.opis ? ' · ' + d.opis : '')], ['', ''],
     ...d.pozycje.map(x => ['s', `• ${x.nazwa} – ${kwotaTxt(x.kwota)}`]),
   ];
   const H = qr.height + pad + linie.length * 30 + pad;
@@ -100,51 +87,148 @@ function obrazek(qr, d) {
   return c;
 }
 
-// ── okno przelewu zbiorczego ──
+// ── okno rozliczenia ──
+
+const kontaWyboru = () => konta().filter(k => !k.wirtualne);
+const kontoGotowki = () => (kontaWyboru().find(k => k.typKonta === 'gotowka' && /^got[oó]wka$/i.test(k.nazwa))
+  || kontaWyboru().find(k => k.typKonta === 'gotowka'))?.nazwa || '';
 
 /**
- * pozycje: wiersze PLANOWANE. Pokazuje formularz (odbiorca, rachunek, tytuł, opis, konto, data), potem kod QR;
- * „Zapłacone” tworzy transakcje. Zwraca true, gdy coś zapisano.
+ * pozycje: wiersze PLANOWANE (raty pożyczek, wypłaty, zwroty). Przelew: formularz → kod QR → „Zapłacone”;
+ * gotówka: formularz → „Zapisz rozliczenie”. Zwraca true, gdy coś zapisano.
  */
 export async function przelewZbiorczy(pozycje) {
   const lista_ = pozycje.map(p => ({ p, nazwa: p.nazwa || p.kategoria || p.kontrahent, kwota: zaokr(kwotaPozycji(p)) })).filter(x => x.kwota > 0);
   if (!lista_.length) { toast('Zaznaczone pozycje nie mają kwoty do zapłaty.', 'blad'); return false; }
   const suma = zaokr(lista_.reduce((s, x) => s + x.kwota, 0));
-  const osoby = [...new Set(lista_.map(x => String(x.p.kontrahent || '').trim()).filter(Boolean))];
-  const odb = znajdzOdbiorce(osoby[0] || '');
-  const atr = odb ? atrybutyOdb(odb) : {};
+  const nazwyOsob = [...new Set(lista_.map(x => String(x.p.kontrahent || '').trim()).filter(Boolean))];
+  const osoba0 = znajdzOsobe(nazwyOsob[0] || '');
   const dzien = dataLok();
-  const tytulDomyslny = `One River rozliczenie ${dzien.slice(8, 10)}.${dzien.slice(5, 7)}`;
-  const opisDomyslny = lista_.map(x => `${x.nazwa} ${liczbaNaTekst(x.kwota)} zł`).join('; ');
-  const kontoDomyslne = lista_[0].p.konto || konta().find(k => k.nazwa === 'mBank PLN')?.nazwa || konta()[0]?.nazwa || '';
+  const numer = numerRozliczenia(dzien);
+  const tytulDomyslny = `Rozliczenie ${numer}`;
+  const kontoBanku = lista_.find(x => x.p.konto && kontaWyboru().some(k => k.nazwa === x.p.konto && k.typKonta !== 'gotowka'))?.p.konto
+    || kontaWyboru().find(k => k.nazwa === 'mBank PLN')?.nazwa || kontaWyboru().find(k => k.typKonta !== 'gotowka')?.nazwa || '';
+  const osoby = osobyDoPrzelewow();
+  const wybranaNazwa = osoba0?.nazwa || nazwyOsob[0] || '';
+  const a0 = atrybutyOsoby(osoba0);
+  const sposob0 = osoba0 && !a0.iban ? 'gotowka' : 'przelew';
 
-  const ok = await okno(`Przelew zbiorczy: ${kwotaTxt(suma)}`, `
+  const okienko = okno(`Rozliczenie ${kwotaTxt(suma)}`, `
     <ul class="lista-zbiorcza">${lista_.map(x => `<li><span>${esc(x.nazwa)}${x.p.kontrahent ? ` <small>${esc(x.p.kontrahent)}</small>` : ''}</span><b>${esc(kwotaTxt(x.kwota))}</b></li>`).join('')}
       <li class="suma"><span>Razem</span><b>${esc(kwotaTxt(suma))}</b></li></ul>
-    ${osoby.length > 1 ? `<p class="komunikat blad">Pozycje mają różnych odbiorców (${esc(osoby.join(', '))}) – sprawdź, czy to na pewno jeden przelew.</p>` : ''}
-    ${Math.round(suma * 100) > MAKS_GROSZE ? '<p class="komunikat blad">Kod QR banków mieści kwoty do 9 999,99 zł – kwotę wpiszesz w aplikacji banku ręcznie.</p>' : ''}
-    <div class="rzad">
-      <label class="pole"><span class="etykieta">Odbiorca (w aplikacji)</span><input name="z-osoba" value="${esc(osoby[0] || '')}" autocomplete="off"></label>
-      <label class="pole"><span class="etykieta">Nazwa odbiorcy w przelewie</span><input name="z-nazwa" value="${esc(atr.nazwa_przelewu || osoby[0] || '')}" maxlength="60" autocomplete="off"></label>
+    ${nazwyOsob.length > 1 ? `<p class="komunikat blad">Pozycje mają różne osoby (${esc(nazwyOsob.join(', '))}) – sprawdź, czy to na pewno jedno rozliczenie.</p>` : ''}
+    <fieldset class="pole"><legend>Sposób</legend><div class="chipy">
+      <button type="button" class="chip" data-sposob="przelew" aria-pressed="${sposob0 === 'przelew'}">Przelew (kod QR)</button>
+      <button type="button" class="chip" data-sposob="gotowka" aria-pressed="${sposob0 === 'gotowka'}">Gotówka</button></div></fieldset>
+    <label class="pole"><span class="etykieta">Osoba</span>
+      <select name="z-osoba-wybor">
+        ${osoby.map(o => `<option value="${esc(o.nazwa)}" ${o.nazwa === wybranaNazwa ? 'selected' : ''}>${esc(o.nazwa)}</option>`).join('')}
+        <option value="" ${osoba0 ? '' : 'selected'}>Inna osoba – wpiszę dane</option>
+      </select>
+      ${osoby.length ? '' : '<span class="podpowiedz">Dane osób wpisz raz w Edytuj dane → Osoby do przelewów.</span>'}</label>
+    <label class="pole" data-inna ${osoba0 ? 'hidden' : ''}><span class="etykieta">Imię i nazwisko (jak w aplikacji)</span><input name="z-osoba" value="${esc(osoba0 ? '' : wybranaNazwa)}" autocomplete="off"></label>
+    <div data-tylko-przelew ${sposob0 === 'gotowka' ? 'hidden' : ''}>
+      <div class="dane-osoby" data-dane-osoby></div>
+      <div data-dane-reczne>
+        <label class="pole"><span class="etykieta">Nazwa odbiorcy w przelewie</span><input name="z-nazwa" value="${esc(a0.nazwa_przelewu || wybranaNazwa)}" maxlength="60" autocomplete="off"></label>
+        <label class="pole"><span class="etykieta">Numer rachunku odbiorcy</span><input name="z-rachunek" inputmode="numeric" value="${esc(ladnyRachunek(a0.iban || ''))}" placeholder="26 cyfr" autocomplete="off">
+          <span class="podpowiedz">Zapamięta się w „Osoby do przelewów”.</span></label>
+      </div>
+      <label class="pole"><span class="etykieta">Tytuł przelewu (do 32 znaków)</span><input name="z-tytul" value="${esc(tytulDomyslny)}" maxlength="32" autocomplete="off"></label>
+      ${Math.round(suma * 100) > MAKS_GROSZE ? '<p class="komunikat blad">Kod QR banków mieści kwoty do 9 999,99 zł – kwotę wpiszesz w aplikacji banku ręcznie.</p>' : ''}
     </div>
-    <label class="pole"><span class="etykieta">Numer rachunku odbiorcy</span><input name="z-rachunek" inputmode="numeric" value="${esc(ladnyRachunek(atr.iban || ''))}" placeholder="26 cyfr" autocomplete="off">
-      <span class="podpowiedz">Zapamięta się dla tej osoby.</span></label>
-    <label class="pole"><span class="etykieta">Tytuł przelewu (do 32 znaków)</span><input name="z-tytul" value="${esc(tytulDomyslny)}" maxlength="32" autocomplete="off"></label>
-    <label class="pole"><span class="etykieta">Za co (zapisze się w transakcjach)</span><textarea name="z-opis" rows="3">${esc(opisDomyslny)}</textarea></label>
+    <label class="pole"><span class="etykieta">Za co (opcjonalnie)</span><input name="z-opis" value="" maxlength="120" autocomplete="off" placeholder="np. wypłata za listopad + zwrot za paliwo">
+      <span class="podpowiedz">Numer rozliczenia: <b>${esc(numer)}</b> – dopisze się do każdej transakcji i trafi do rejestru rozliczeń.</span></label>
     <div class="rzad">
-      <label class="pole"><span class="etykieta">Z konta</span><select name="z-konto">${konta().filter(k => k.typ !== 'skarbonka').map(k => `<option ${k.nazwa === kontoDomyslne ? 'selected' : ''}>${esc(k.nazwa)}</option>`).join('')}</select></label>
-      <label class="pole"><span class="etykieta">Data przelewu</span><input name="z-data" type="date" value="${dzien}"></label>
-    </div>`,
-  [{ etykieta: 'Anuluj', wartosc: false, klasa: 'drugorzedny' }, { etykieta: 'Pokaż kod QR', wartosc: true }]);
-  if (!ok) return false;
-  const pole = n => $(`#okno [name="${n}"]`)?.value ?? '';
-  const d = {
-    osoba: pole('z-osoba').trim(), nazwaPrzelewu: pole('z-nazwa').trim(), rachunek: pole('z-rachunek'), tytul: pole('z-tytul').trim() || tytulDomyslny,
-    opis: pole('z-opis').trim(), konto: pole('z-konto'), data: pole('z-data') || dzien, suma, pozycje: lista_,
+      <label class="pole"><span class="etykieta">Z konta</span><select name="z-konto">${kontaWyboru().map(k => `<option data-typ="${esc(k.typKonta)}" ${k.nazwa === (sposob0 === 'gotowka' ? kontoGotowki() : kontoBanku) ? 'selected' : ''}>${esc(k.nazwa)}</option>`).join('')}</select></label>
+      <label class="pole"><span class="etykieta">Data</span><input name="z-data" type="date" value="${dzien}"></label>
+    </div>
+    <p class="komunikat blad" data-z-blad hidden></p>`,
+  [{ etykieta: 'Anuluj', wartosc: false, klasa: 'drugorzedny' }, { etykieta: sposob0 === 'gotowka' ? 'Zapisz rozliczenie' : 'Pokaż kod QR', wartosc: true }]);
+
+  const dlg = $('#okno');
+  const pole = n => dlg.querySelector(`[name="${n}"]`);
+  let sposob = sposob0;
+  const przyciskOk = dlg.querySelector('.okno-przyciski button[value="1"]');
+  const pokazDaneOsoby = () => {
+    const nazwa = pole('z-osoba-wybor').value;
+    const o = nazwa ? znajdzOsobe(nazwa) : null;
+    const a = atrybutyOsoby(o);
+    dlg.querySelector('[data-inna]').hidden = Boolean(o);
+    const pelne = Boolean(o && a.iban);
+    dlg.querySelector('[data-dane-reczne]').hidden = pelne;
+    dlg.querySelector('[data-dane-osoby]').innerHTML = pelne
+      ? `<b>${esc(a.nazwa_przelewu || o.nazwa)}</b><span class="nr-rachunku">${esc(ladnyRachunek(a.iban))}</span>` : '';
+    if (o) { pole('z-nazwa').value = a.nazwa_przelewu || o.nazwa; pole('z-rachunek').value = ladnyRachunek(a.iban || ''); }
   };
-  if (!poprawnyRachunek(d.rachunek)) { toast('Numer rachunku jest niepoprawny (26 cyfr, suma kontrolna).', 'blad', 6000); return false; }
-  if (!d.nazwaPrzelewu) { toast('Wpisz nazwę odbiorcy.', 'blad'); return false; }
-  zapamietajOdbiorce(d.osoba || d.nazwaPrzelewu, d.rachunek, d.nazwaPrzelewu).catch(() => {});
+  const ustawSposob = s => {
+    sposob = s;
+    dlg.querySelectorAll('[data-sposob]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sposob === s)));
+    dlg.querySelector('[data-tylko-przelew]').hidden = s === 'gotowka';
+    przyciskOk.textContent = s === 'gotowka' ? 'Zapisz rozliczenie' : 'Pokaż kod QR';
+    const k = s === 'gotowka' ? kontoGotowki() : kontoBanku;
+    if (k) pole('z-konto').value = k;
+  };
+  pokazDaneOsoby();
+  dlg.querySelectorAll('[data-sposob]').forEach(b => b.addEventListener('click', () => ustawSposob(b.dataset.sposob)));
+  pole('z-osoba-wybor').addEventListener('change', pokazDaneOsoby);
+  pole('z-konto').addEventListener('change', () => {
+    const got = pole('z-konto').selectedOptions[0]?.dataset.typ === 'gotowka';
+    if (got !== (sposob === 'gotowka')) {
+      sposob = got ? 'gotowka' : 'przelew';
+      dlg.querySelectorAll('[data-sposob]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sposob === sposob)));
+      dlg.querySelector('[data-tylko-przelew]').hidden = got;
+      przyciskOk.textContent = got ? 'Zapisz rozliczenie' : 'Pokaż kod QR';
+    }
+  });
+
+  const zbierz = () => {
+    const wybor = pole('z-osoba-wybor').value;
+    const osoba = (wybor || pole('z-osoba').value).trim();
+    return {
+      numer, sposob, osoba, nazwaPrzelewu: pole('z-nazwa').value.trim() || osoba, rachunek: pole('z-rachunek').value,
+      tytul: pole('z-tytul').value.trim() || tytulDomyslny, opis: pole('z-opis').value.trim(),
+      konto: pole('z-konto').value, data: pole('z-data').value || dzien, suma, pozycje: lista_,
+    };
+  };
+  const sprawdz = d => {
+    if (!d.osoba) return 'Wybierz albo wpisz osobę.';
+    if (!d.konto) return 'Wybierz konto.';
+    if (d.sposob === 'przelew') {
+      if (!poprawnyRachunek(d.rachunek)) return 'Numer rachunku jest niepoprawny (26 cyfr, suma kontrolna się nie zgadza).';
+      if (!d.nazwaPrzelewu) return 'Wpisz nazwę odbiorcy w przelewie.';
+    }
+    return '';
+  };
+  let d = null;
+  dlg.querySelector('form').addEventListener('submit', e => {
+    if (e.submitter?.value !== '1') return;
+    d = zbierz();
+    const b = sprawdz(d);
+    if (b) {
+      e.preventDefault();
+      const p = dlg.querySelector('[data-z-blad]');
+      p.textContent = b; p.hidden = false;
+      p.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  const ok = await okienko;
+  if (!ok || !d) return false;
+
+  // dane osoby zapamiętujemy (nowa osoba albo uzupełniony rachunek)
+  const ist = znajdzOsobe(d.osoba);
+  const ia = atrybutyOsoby(ist);
+  if (d.sposob === 'przelew' && (!ist || cyfryRachunku(ia.iban) !== cyfryRachunku(d.rachunek) || (ia.nazwa_przelewu || '') !== d.nazwaPrzelewu)) {
+    zapiszOsobe({ id: ist?.id || '', nazwa: d.osoba, nazwa_przelewu: d.nazwaPrzelewu, iban: d.rachunek, uwagi: ia.uwagi || '' }).catch(() => {});
+  } else if (!ist) {
+    zapiszOsobe({ nazwa: d.osoba, nazwa_przelewu: d.osoba }).catch(() => {});
+  }
+
+  if (d.sposob === 'gotowka') {
+    await zapiszRozliczenie(d);
+    toast(`Zapisano rozliczenie gotówkowe ${d.numer}: ${kwotaTxt(suma)}.`, 'ok', 6000);
+    return true;
+  }
 
   const tekst = tekstKodu({ rachunek: d.rachunek, grosze: Math.round(suma * 100), nazwa: d.nazwaPrzelewu, tytul: d.tytul });
   const qr = rysujQR(tekst);
@@ -161,14 +245,14 @@ export async function przelewZbiorczy(pozycje) {
       ${navigator.canShare ? '<button type="button" class="drugorzedny" data-qr="udostepnij">Udostępnij / zapisz w zdjęciach</button>' : ''}
       <button type="button" class="drugorzedny" data-qr="kopiuj">Kopiuj dane przelewu</button>
     </div>
-    <p class="podpowiedz">Po wysłaniu przelewu kliknij „Zapłacone” – każda pozycja dostanie swoją transakcję (z kategorią), a import wyciągu połączy je z tym jednym przelewem.</p>`,
+    <p class="podpowiedz">Po wysłaniu przelewu kliknij „Zapłacone” – każda pozycja dostanie swoją transakcję (z kategorią), rozliczenie ${esc(d.numer)} trafi do rejestru, a import wyciągu połączy je z tym jednym przelewem.</p>`,
   [{ etykieta: 'Zamknij', wartosc: false, klasa: 'drugorzedny' }, { etykieta: 'Zapłacone', wartosc: true }]);
-  const dlg = $('#okno');
-  dlg.classList.add('okno-szerokie');
-  dlg.querySelector('[data-qr="kopiuj"]')?.addEventListener('click', async () => {
+  const dlg2 = $('#okno');
+  dlg2.classList.add('okno-szerokie');
+  dlg2.querySelector('[data-qr="kopiuj"]')?.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(dane2); toast('Skopiowano dane przelewu.', 'ok'); } catch { toast(dane2, '', 8000); }
   });
-  dlg.querySelector('[data-qr="udostepnij"]')?.addEventListener('click', async () => {
+  dlg2.querySelector('[data-qr="udostepnij"]')?.addEventListener('click', async () => {
     try {
       const blob = await (await fetch(url)).blob();
       const f = new File([blob], plik, { type: 'image/png' });
@@ -177,26 +261,28 @@ export async function przelewZbiorczy(pozycje) {
     } catch { /* anulowane */ }
   });
   const zaplacone = await pokaz;
-  dlg.classList.remove('okno-szerokie');
+  dlg2.classList.remove('okno-szerokie');
   if (!zaplacone) return false;
-  await zapiszZaplacone(d);
-  toast(`Zapisano przelew zbiorczy ${kwotaTxt(suma)} (${lista_.length} ${odmiana(lista_.length, 'pozycja', 'pozycje', 'pozycji')}).`, 'ok', 6000);
+  await zapiszRozliczenie(d);
+  toast(`Zapisano rozliczenie ${d.numer}: ${kwotaTxt(suma)} (${lista_.length} ${odmiana(lista_.length, 'pozycja', 'pozycje', 'pozycji')}).`, 'ok', 6000);
   return true;
 }
 
-/** Transakcje do każdej pozycji ze wspólnym podzial_id; raty pożyczek jako spłaty. */
-async function zapiszZaplacone(d) {
+/** Transakcje do każdej pozycji ze wspólnym podzial_id; raty pożyczek jako spłaty; wpis w rejestrze ROZLICZENIA_OSOB. */
+async function zapiszRozliczenie(d) {
   const podzial = uuid();
-  const dopisek = `Przelew zbiorczy „${d.tytul}”${d.opis ? ': ' + d.opis : ''}`.slice(0, 480);
-  const transakcje = [], plany = [];
-  for (const { p, kwota } of d.pozycje.filter(x => x.p.rodzaj !== 'rata')) {
-    transakcje.push({
+  const dopisek = [d.numer, d.opis].filter(Boolean).join(': ').slice(0, 300);
+  const transakcje = [], plany = [], wpisy = [];
+  for (const { p, kwota, nazwa } of d.pozycje.filter(x => x.p.rodzaj !== 'rata')) {
+    const t = {
       id: uuid(), typ: 'wydatek', id_pary: '', podzial_id: podzial, data_operacji: d.data, konto: d.konto, kwota, waluta: 'PLN', kurs: 1, kwota_pln: kwota,
       kategoria: p.kategoria || '', podkategoria: p.podkategoria || '', zrodlo_przychodu: '', kontrahent: p.kontrahent || d.osoba || p.nazwa || '',
-      podmiot: p.podmiot || '', tagi: p.tagi || '', nr_dokumentu: '', opis: [p.opis, dopisek].filter(Boolean).join(' · '), zalacznik: '',
+      podmiot: p.podmiot || '', tagi: p.tagi || '', nr_dokumentu: d.numer, opis: [p.opis || p.nazwa, dopisek].filter(Boolean).join(' · '), zalacznik: '',
       budzet: p.budzet || '', cel: '', pozyczka_id: '', planowana_id: p.id, planowany_termin: p.nastepna_data,
       status: statusDlaKonta(d.konto), zrodlo: 'ręczny',
-    });
+    };
+    transakcje.push(t);
+    wpisy.push({ planowana_id: p.id, nazwa, kwota, transakcja_id: t.id, termin: p.nastepna_data, rodzaj: p.rodzaj || '' });
     const nastepny = nastepnyTermin(p);
     plany.push(nastepny ? { ...p, nastepna_data: nastepny } : { ...p, status: 'zakończona' });
   }
@@ -204,8 +290,15 @@ async function zapiszZaplacone(d) {
     await sync.zapiszWiele([{ karta: 'TRANSAKCJE', wiersze: transakcje }, { karta: 'PLANOWANE', wiersze: plany }]);
     await wczytajDane();
   }
-  for (const { p, kwota } of d.pozycje.filter(x => x.p.rodzaj === 'rata')) {
+  for (const { p, kwota, nazwa } of d.pozycje.filter(x => x.p.rodzaj === 'rata')) {
     const poz = dane.pozyczki.find(x => x.id === p.pozyczka_id);
-    if (poz) await dodajSplate(poz, { kwota, data: d.data, konto: d.konto, rata: p, podzial_id: podzial, opis: dopisek });
+    if (!poz) continue;
+    const t = await dodajSplate(poz, { kwota, data: d.data, konto: d.konto, rata: p, podzial_id: podzial, opis: dopisek });
+    wpisy.push({ planowana_id: p.id, nazwa, kwota, transakcja_id: t.id, pozyczka_id: poz.id, rodzaj: 'rata' });
   }
+  await sync.zapisz('ROZLICZENIA_OSOB', [{
+    id: uuid(), numer: d.numer, data: d.data, osoba: d.osoba, sposob: d.sposob === 'gotowka' ? 'gotówka' : 'przelew', konto: d.konto,
+    kwota: d.suma, tytul: d.sposob === 'gotowka' ? '' : d.tytul, opis: d.opis, pozycje: JSON.stringify(wpisy), podzial_id: podzial, status: 'aktywne',
+  }]);
+  await wczytajDane();
 }

@@ -9,6 +9,7 @@ import {
 } from './dane.js';
 import { czyWplywDoRozliczenia, zostaloWplywu, rozliczonoTransakcji } from './rozliczenia.js';
 import { ikonaSvg } from './ikony.js';
+import { cofnijSplate } from './pozyczki.js';
 
 const RODZAJE = [['wydatki', 'Wydatki'], ['wplywy', 'Wpływy'], ['przeksiegowania', 'Przeksięgowania i wymiany'], ['pozyczki', 'Pożyczki i spłaty']];
 const STATUSY = [['oczekuje na wyciąg', 'Czeka na wyciąg'], ['potwierdzona', 'Potwierdzona'], ['bez wyciągu', 'Gotówka (bez wyciągu)'], ['bez ruchu na koncie', 'Bez ruchu na koncie']];
@@ -215,7 +216,8 @@ function paskiZaznaczenia() {
     <div class="przyciski">
       <button type="button" class="drugorzedny" data-akcja="zaznacz-wszystkie">${n === widoczneGrupy.length && n ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}</button>
       <button type="button" data-akcja="masowa-edycja" ${n ? '' : 'disabled'}>Edytuj zaznaczone</button>
-      <button type="button" class="niebezpieczny" data-akcja="masowe-anulowanie" ${n ? '' : 'disabled'}>Anuluj</button>
+      <button type="button" class="niebezpieczny" data-akcja="masowe-anulowanie" ${n ? '' : 'disabled'}>Usuń (anuluj) zaznaczone</button>
+      <button type="button" class="drugorzedny" data-akcja="zaznaczanie">✕ Zakończ</button>
     </div>
   </div>`;
 }
@@ -359,14 +361,36 @@ async function masoweAnulowanie() {
   const wybrane = widoczneGrupy.filter(g => zaznaczone.has(g.glowna.id));
   const pozyczkowe = wybrane.filter(g => g.rodzaj === 'pozyczka');
   const reszta = wybrane.filter(g => g.rodzaj !== 'pozyczka');
-  if (!reszta.length) { toast('Pożyczki i spłaty anuluje się na ekranie pożyczki.', 'blad', 5000); return; }
-  const tak = await okno(`Anulować ${reszta.length} ${odmiana(reszta.length, 'transakcję', 'transakcje', 'transakcji')}?`,
-    `<p>Zostaną w arkuszu ze statusem „anulowana”.${pozyczkowe.length ? ` Pożyczki i spłaty (${pozyczkowe.length}) pominę, bo anuluje się je na ekranie pożyczki.` : ''}</p>`,
-    [{ etykieta: 'Nie', wartosc: false, klasa: 'drugorzedny', autofocus: true }, { etykieta: 'Anuluj transakcje', wartosc: true, klasa: 'niebezpieczny' }]);
+  // Spłaty – cofnięcie spłaty; wpis pożyczki – cała pożyczka (z ratami), o ile nie ma jeszcze spłat.
+  const splaty = pozyczkowe.filter(g => /^spłata/.test(g.glowna.typ));
+  const wpisy = pozyczkowe.filter(g => !/^spłata/.test(g.glowna.typ));
+  const pozyczkiDoAnulowania = [...new Set(wpisy.map(g => g.glowna.pozyczka_id))].map(id => dane.pozyczki.find(p => p.id === id)).filter(Boolean);
+  const zeSplatami = pozyczkiDoAnulowania.filter(p => dane.transakcje.some(t => t.pozyczka_id === p.id && /^spłata/.test(t.typ) && t.status !== 'anulowana'
+    && !splaty.some(g => g.glowna.id === t.id)));
+  const pozyczkiOk = pozyczkiDoAnulowania.filter(p => !zeSplatami.includes(p));
+  const ile = reszta.length + splaty.length + pozyczkiOk.length;
+  if (!ile) { toast('Tych pożyczek nie da się usunąć tutaj – mają spłaty. Otwórz pożyczkę i najpierw cofnij spłaty.', 'blad', 6000); return; }
+  const opis = [
+    reszta.length ? `${reszta.length} ${odmiana(reszta.length, 'transakcja', 'transakcje', 'transakcji')}` : '',
+    splaty.length ? `${splaty.length} ${odmiana(splaty.length, 'spłata pożyczki', 'spłaty pożyczek', 'spłat pożyczek')} (wróci do planowanych)` : '',
+    pozyczkiOk.length ? `${pozyczkiOk.length} ${odmiana(pozyczkiOk.length, 'pożyczka', 'pożyczki', 'pożyczek')} razem z ratami` : '',
+  ].filter(Boolean);
+  const tak = await okno('Usunąć (anulować) zaznaczone?',
+    `<p>Zostaną w arkuszu ze statusem „anulowana”:</p><ul>${opis.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    ${zeSplatami.length ? `<p class="podpowiedz">Pominę ${zeSplatami.length} ${odmiana(zeSplatami.length, 'pożyczkę', 'pożyczki', 'pożyczek')} ze spłatami – najpierw cofnij spłaty na ekranie pożyczki.</p>` : ''}`,
+    [{ etykieta: 'Nie', wartosc: false, klasa: 'drugorzedny', autofocus: true }, { etykieta: 'Anuluj zaznaczone', wartosc: true, klasa: 'niebezpieczny' }]);
   if (!tak) return;
-  await sync.zapisz('TRANSAKCJE', reszta.flatMap(g => g.czesci.map(c => ({ ...c, status: 'anulowana' }))));
+  await sync.zapiszWiele([
+    { karta: 'TRANSAKCJE', wiersze: [
+      ...reszta.flatMap(g => g.czesci.map(c => ({ ...c, status: 'anulowana' }))),
+      ...pozyczkiOk.flatMap(p => dane.transakcje.filter(t => t.pozyczka_id === p.id).map(t => ({ ...t, status: 'anulowana' }))),
+    ] },
+    { karta: 'POZYCZKI', wiersze: pozyczkiOk.map(p => ({ ...p, status: 'anulowana' })) },
+    { karta: 'PLANOWANE', wiersze: pozyczkiOk.flatMap(p => dane.planowane.filter(x => x.pozyczka_id === p.id).map(x => ({ ...x, status: 'anulowana' }))) },
+  ]);
+  for (const g of splaty) await cofnijSplate(g.glowna);
   await wczytajDane();
-  toast(`Anulowano ${reszta.length}.`, 'ok');
+  toast(`Anulowano ${ile}.`, 'ok');
   zaznaczone.clear();
   bezSkoku(render);
 }

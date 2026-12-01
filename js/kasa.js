@@ -177,6 +177,7 @@ export function zakladkiRozliczen(aktywna) {
   return `<div class="zakladki-rozl" role="tablist">
     <a href="#rozliczenia" role="tab" aria-selected="${aktywna === 'bezgotowkowe'}">Paragony – przelew / BLIK / Revolut</a>
     <a href="#kasa" role="tab" aria-selected="${aktywna === 'kasa'}">Paragony gotówkowe – kasa</a>
+    <a href="#rejestr" role="tab" aria-selected="${aktywna === 'rejestr'}">Pożyczki i wynagrodzenia</a>
   </div>`;
 }
 
