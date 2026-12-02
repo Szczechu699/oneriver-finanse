@@ -6,7 +6,7 @@
 // Ekrany: #kasa (lista kas), #kasa/<id kasy> (liczenie), #kasa/l:<id liczenia> (szczegóły).
 
 import { $, $$, esc, zaokr, kwotaTxt, dataLok, dataKrotko, uuid, odmiana, toast, okno, bezSkoku, liczba, liczbaNaTekst } from './util.js';
-import { dane, wczytajDane, konta, atrybuty, saldoNaDzien, glowne, BEZ_WYCIAGU, kierunek } from './dane.js';
+import { dane, wczytajDane, konta, atrybuty, lista, saldoNaDzien, glowne, BEZ_WYCIAGU, kierunek } from './dane.js';
 import { mozePrywatne } from './api.js';
 import * as sync from './sync.js';
 
@@ -36,7 +36,8 @@ function kontoKasy(kasa) {
     || l.find(k => k.nazwa === kasa.domyslneKonto)?.nazwa || '';
 }
 /** Prywatne konto gotówkowe, na które trafia gotówka z rozliczeń (widzi tylko Darius). */
-export const kontoGotowkiPrywatnej = () => konta(true).find(k => k.prywatne && k.typKonta === 'gotowka')?.nazwa || '';
+/** Prywatne konto gotówkowe Dariusa (np. „Gotówka”) – szukane w Słowniku, więc znajduje je też Olek, który go nie widzi. */
+export const kontoGotowkiPrywatnej = () => lista('konta').find(k => { const a = atrybuty(k); return (a.prywatne === true || a.prywatne === 'true') && a.typ === 'gotowka'; })?.nazwa || '';
 
 function kasaZId(id) {
   const st = KASY_STALE.find(k => k.id === id);
@@ -335,7 +336,7 @@ function renderLiczenie(id) {
       ${gotowkaPryw ? `<label class="pole"><span class="etykieta">Przekaż do konta „${esc(gotowkaPryw)}”</span>
           <input name="przekazac" inputmode="decimal" autocomplete="off" value="${esc(f.przekazacRecznie ? f.przekazac : liczbaNaTekst(w.przekazac))}">
           <span class="podpowiedz" id="kasa-zostaje">Zostaje w kasie: ${esc(kwotaTxt(w.zostaje))}${w.zostaje ? ' (np. na wydawanie reszty)' : ''}</span></label>`
-        : `<p class="podpowiedz">${mozePrywatne() ? 'Nie ma prywatnego konta gotówkowego – oznacz konto „Gotówka” jako prywatne w Edytuj dane → Konta.' : 'Przekazanie gotówki do konta prywatnego zapisuje Darius. Ty zapisujesz samo liczenie.'}</p>`}
+        : `<p class="podpowiedz">Nie ma prywatnego konta gotówkowego – ${mozePrywatne() ? 'oznacz konto „Gotówka” jako prywatne w Edytuj dane → Konta.' : 'poproś Dariusa, żeby oznaczył konto „Gotówka” jako prywatne.'}</p>`}
 
       <label class="pole"><span class="etykieta">Utarg księgowany jako źródło przychodu</span>
         <select name="zrodlo">${zrodla.map(z => `<option ${z === f.zrodlo ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
@@ -382,7 +383,7 @@ function renderSzczegoly(id) {
   const koszty = ruchy.filter(t => kierunek(t) !== 'wpływ');
   const inne = ruchy.filter(t => kierunek(t) === 'wpływ');
   const sumaR = l_ => zaokr(l_.reduce((x, t) => x + num(t.kwota), 0));
-  const gotowkaPryw = mozePrywatne() ? kontoGotowkiPrywatnej() : '';
+  const gotowkaPryw = kontoGotowkiPrywatnej();
   const wierszRuchu = t => `<li><span class="kp-opis"><b><a href="#edytuj/${encodeURIComponent(t.id)}">${esc(t.kontrahent || t.opis || t.kategoria || t.zrodlo_przychodu || t.typ)}</a></b>
       <small>${esc(dataKrotko(dzien(t.data_operacji)))} · ${esc([t.kategoria || t.zrodlo_przychodu, t.podkategoria, /^przeksięgowanie/.test(t.typ) ? 'przeksięgowanie' : ''].filter(Boolean).join(' · ') || t.typ)}</small></span>
       <span class="kp-kwota">${kierunek(t) === 'wpływ' ? '+' : '−'}${esc(kwotaTxt(num(t.kwota)))}</span></li>`;
@@ -450,7 +451,7 @@ async function przekazPoLiczeniu(id) {
   const para = uuid();
   const tr = [
     wierszTransakcji({ typ: 'przeksięgowanie-wypływ', id_pary: para, konto: l.konto, kwota: kw, data_operacji: data, opis }),
-    wierszTransakcji({ typ: 'przeksięgowanie-wpływ', id_pary: para, konto: gotowkaPryw, kwota: kw, data_operacji: data, podmiot: 'Prywatne', opis }),
+    wierszTransakcji({ typ: 'przeksięgowanie-wpływ', id_pary: para, konto: gotowkaPryw, kwota: kw, data_operacji: data, podmiot: '', opis }),
   ];
   let idT = [];
   try { idT = JSON.parse(l.transakcje || '[]'); } catch { /* brak */ }
@@ -485,7 +486,7 @@ async function zapiszLiczenie() {
   const w = wyliczenia(kasa);
   if (!kasa.konto) return toast('Brak konta kasy.', 'blad');
   if (w.policzono === null) return toast('Wpisz, ile gotówki policzyłeś.', 'blad');
-  const gotowkaPryw = mozePrywatne() ? kontoGotowkiPrywatnej() : '';
+  const gotowkaPryw = kontoGotowkiPrywatnej();
   if (gotowkaPryw && (w.przekazac < 0 || w.przekazac > w.policzono + 0.004)) return toast('Kwota przekazania musi być między 0 a policzoną gotówką.', 'blad');
   const nazwaKasy = kasa.wydarzenie ? kasa.nazwa : 'Kasa ' + kasa.nazwa;
   const opisOkresu = `${nazwaKasy}, liczenie ${f.data}`;
@@ -514,7 +515,7 @@ async function zapiszLiczenie() {
     if (w.przekazac > saldoPo + 0.004) return toast('Przekazujesz więcej, niż będzie na koncie kasy.', 'blad');
     const para = uuid();
     tr.push(wierszTransakcji({ typ: 'przeksięgowanie-wypływ', id_pary: para, konto: kasa.konto, kwota: w.przekazac, data_operacji: f.data, opis: `Przekazanie gotówki – ${opisOkresu}` }));
-    tr.push(wierszTransakcji({ typ: 'przeksięgowanie-wpływ', id_pary: para, konto: gotowkaPryw, kwota: w.przekazac, data_operacji: f.data, podmiot: 'Prywatne', opis: `Przekazanie gotówki – ${opisOkresu}` }));
+    tr.push(wierszTransakcji({ typ: 'przeksięgowanie-wpływ', id_pary: para, konto: gotowkaPryw, kwota: w.przekazac, data_operacji: f.data, podmiot: '', opis: `Przekazanie gotówki – ${opisOkresu}` }));
   }
   const liczenie = {
     id: 'KASA-' + uuid().slice(0, 8), kasa: kasa.id, nazwa_kasy: nazwaKasy, konto: kasa.konto, data: f.data,
@@ -541,6 +542,7 @@ async function cofnijLiczenie(id) {
   let idT = [];
   try { idT = JSON.parse(l.transakcje || '[]'); } catch { /* brak */ }
   const tr = idT.map(i => dane.transakcje.find(t => t.id === i)).filter(Boolean).map(t => ({ ...t, status: 'anulowana' }));
+  if (tr.length < idT.length && !mozePrywatne()) return toast('To liczenie ma wpis prywatny (przekazanie zapisane przez Dariusa) – cofnąć je może Darius.', 'blad', 7000);
   const paczki = [{ karta: 'KASA_LICZENIA', wiersze: [{ ...l, status: 'anulowane' }] }];
   if (tr.length) paczki.unshift({ karta: 'TRANSAKCJE', wiersze: tr });
   await sync.zapiszWiele(paczki);
