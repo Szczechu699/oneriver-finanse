@@ -28,7 +28,8 @@ export function renderBudzety() {
     ${lst.length ? '' : `<div class="pusto-duze">
       <p>Budżet projektu zbiera wydatki wyprawy albo kiermaszu, które przypiszesz przy wpisie. Limit pilnuje miesięcznej kwoty na wybrane kategorie. Cel pokazuje, ile już odłożono, np. na sprzęt albo rezerwę na wyprawę.</p>
       <a class="przycisk" href="#budzet/nowy">Utwórz pierwszy budżet</a></div>`}
-    ${wydarzenia.length ? `<h2 class="tytul-grupy">Wydarzenia</h2><div class="karty-budzetow">${wydarzenia.map(kartaWydarzenia).join('')}</div>` : ''}
+    ${wydarzenia.length || dane.budzety.some(b => b.rodzaj === 'wydarzenie') ? `<div class="naglowek-grupy"><h2 class="tytul-grupy">Wydarzenia</h2><a class="przycisk-maly drugorzedny" href="#wydarzenia">Rejestr wydarzeń</a></div>` : ''}
+    ${wydarzenia.length ? `<div class="karty-budzetow">${wydarzenia.map(kartaWydarzenia).join('')}</div>` : ''}
     ${projekty.length ? `<h2 class="tytul-grupy">Projekty</h2><div class="karty-budzetow">${projekty.map(kartaBudzetu).join('')}</div>` : ''}
     ${limity.length ? `<h2 class="tytul-grupy">Limity na kategorie</h2><div class="karty-budzetow">${limity.map(kartaBudzetu).join('')}</div>` : ''}
     ${cele.length ? `<h2 class="tytul-grupy">Cele</h2><div class="karty-budzetow">${cele.map(kartaCelu).join('')}</div>` : ''}

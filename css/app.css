@@ -1154,3 +1154,7 @@ select, input, textarea { max-width: 100%; }
 .zrzut-zgloszenia .podglad-obraz { max-height: 38vh; }
 .kasa-liczby .kasa-teraz dt, .kasa-liczby .kasa-teraz dd { font-weight: 800; color: var(--atrament); }
 .nierozliczone-kasy { display: block; font-size: 12px; color: var(--szary); font-weight: 400; }
+.naglowek-grupy { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rejestr-wyd .opis-rozl > span { display: block; }
+.rejestr-wyd .kwoty-rozl small, .rejestr-wyd .data-rozl small { display: block; font-size: 12px; color: var(--szary); font-weight: 400; }
+.rejestr-wyd .minus, .podsumowanie-rejestru .minus { color: var(--wydatek); }

@@ -178,7 +178,7 @@ function render(id) {
   const pole = (n, e, v, pod = '') => `<label class="pole"><span class="etykieta">${e}</span><input name="${n}" inputmode="decimal" value="${esc(liczbaNaTekst(v))}" data-wyd="1" autocomplete="off">${pod ? `<span class="podpowiedz">${pod}</span>` : ''}</label>`;
   $('#widok').innerHTML = `
   <section class="ekran wydarzenie-ekran">
-    <a class="wstecz" href="#budzety">Budżety i cele</a>
+    <a class="wstecz" href="#wydarzenia">Rejestr wydarzeń</a>
     <div class="naglowek-sekcji"><h1>${esc(b.nazwa)}</h1>
       <a class="przycisk-maly drugorzedny akcja-naglowka" href="#budzet/${encodeURIComponent(b.id)}">Edytuj dane wydarzenia</a></div>
     <p class="uwagi-podsumowania">${esc([daty, b.miejsce, b.podmiot].filter(Boolean).join(' · '))}${b.status === 'zakończony' ? ' · <b>zakończone</b>' : ''}</p>
@@ -356,3 +356,88 @@ async function zmiana(e) {
 }
 
 export const ekran = { render, klik, zmiana };
+
+// ───────────────────────── rejestr wydarzeń (#wydarzenia) ─────────────────────────
+// Wszystkie wydarzenia z numerem WYD n/rok (kolejność wg daty rozpoczęcia w roku), wynikiem, kasą i filtrami – jak rejestry w Rozliczeniach.
+
+const rejestrWyd = { rok: '', stan: '', szukaj: '' };
+
+/** Numer wydarzenia w roku wg daty rozpoczęcia (potem daty utworzenia). */
+export function numeryWydarzen() {
+  const m = new Map(), licz = new Map();
+  dane.budzety.filter(b => b.rodzaj === 'wydarzenie')
+    .sort((a, b) => String(a.data_od || a.utworzono).localeCompare(String(b.data_od || b.utworzono)) || String(a.utworzono).localeCompare(String(b.utworzono)))
+    .forEach(b => {
+      const rok = String(b.data_od || b.utworzono || '').slice(0, 4) || '—';
+      licz.set(rok, (licz.get(rok) || 0) + 1);
+      m.set(b.id, `WYD ${licz.get(rok)}/${rok}`);
+    });
+  return m;
+}
+
+function stanCzasowy(b) {
+  if (b.status === 'zakończony') return 'zakończone';
+  const dzis = dataLok();
+  const od = String(b.data_od || '').slice(0, 10), do_ = String(b.data_do || b.data_od || '').slice(0, 10);
+  if (od && dzis < od) return 'nadchodzące';
+  if (od && dzis <= do_) return 'trwa';
+  return od ? 'po wydarzeniu' : 'bez daty';
+}
+
+function renderRejestr() {
+  const nr = numeryWydarzen();
+  const wszystkie = dane.budzety.filter(b => b.rodzaj === 'wydarzenie')
+    .sort((a, b) => String(b.data_od || '').localeCompare(String(a.data_od || '')));
+  const lata = [...new Set(wszystkie.map(b => String(b.data_od || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  const wiersze = wszystkie.map(b => ({ b, s: stanWydarzenia(b), kasa: kasaWydarzenia(b.nazwa), stan: stanCzasowy(b), nr: nr.get(b.id) }))
+    .filter(x => (!rejestrWyd.rok || String(x.b.data_od || '').startsWith(rejestrWyd.rok))
+      && (!rejestrWyd.stan || x.stan === rejestrWyd.stan)
+      && (!rejestrWyd.szukaj || `${x.b.nazwa} ${x.b.miejsce || ''} ${x.nr}`.toLowerCase().includes(rejestrWyd.szukaj.toLowerCase())));
+  const suma = f => zaokr(wiersze.reduce((a, x) => a + f(x), 0));
+  const daty = b => (b.data_od || b.data_do ? `${b.data_od ? dataKrotko(b.data_od) : '…'}${b.data_do && b.data_do !== b.data_od ? ' – ' + dataKrotko(b.data_do) : ''} ${String(b.data_od || b.data_do).slice(0, 4)}` : 'bez daty');
+  const STANY = [['', 'Wszystkie'], ['nadchodzące', 'Nadchodzące'], ['trwa', 'Trwają'], ['po wydarzeniu', 'Po wydarzeniu'], ['zakończone', 'Zakończone']];
+  $('#widok').innerHTML = `
+  <section class="ekran rejestr-wydarzen">
+    <a class="wstecz" href="#budzety">Budżety i cele</a>
+    <div class="naglowek-sekcji"><h1>Rejestr wydarzeń</h1><a class="przycisk" href="#budzet/nowe-wydarzenie">Nowe wydarzenie</a></div>
+    <div class="filtry-rejestru">
+      <label class="pole"><span class="etykieta">Rok</span><select name="rw-rok"><option value="">Wszystkie lata</option>${lata.map(r => `<option ${r === rejestrWyd.rok ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+      <label class="pole"><span class="etykieta">Szukaj</span><input type="search" name="rw-szukaj" value="${esc(rejestrWyd.szukaj)}" placeholder="nazwa, miejsce, numer" autocomplete="off"></label>
+    </div>
+    <div class="chipy">${STANY.map(([k, e]) => `<button type="button" class="chip" data-akcja="rw-stan" data-v="${k}" aria-pressed="${rejestrWyd.stan === k}">${e}</button>`).join('')}</div>
+    <dl class="podsumowanie podsumowanie-rejestru">
+      <div><dt>Przychody</dt><dd>${esc(zl(suma(x => x.s.faktPrzych)))}</dd></div>
+      <div><dt>Koszty</dt><dd>${esc(zl(suma(x => x.s.faktKoszty)))}</dd></div>
+      <div><dt>Wynik</dt><dd class="${suma(x => x.s.wynik) < 0 ? 'minus' : ''}">${esc(zl(suma(x => x.s.wynik)))}</dd></div>
+    </dl>
+    <ul class="lista-rozl rejestr-wyd">${wiersze.map(({ b, s, kasa, stan, nr: numer }) => `<li class="wiersz-rozl">
+      <span class="data-rozl">${esc(daty(b))}<small>${esc(numer || '')}</small></span>
+      <span class="opis-rozl"><b><a href="#wydarzenie/${encodeURIComponent(b.id)}">${esc(b.nazwa)}</a></b>
+        <span>${esc([b.miejsce, stan].filter(Boolean).join(' · '))}</span>
+        <span>przychody ${esc(zl(s.faktPrzych))}${s.stoisko.suma ? ` (stoisko ${esc(zl(s.stoisko.suma))})` : ''} · koszty ${esc(zl(s.faktKoszty))}${s.planKoszty ? ` z planu ${esc(zl(s.planKoszty))}` : ''}</span>
+        <span>${kasa.pozycji ? `<a class="znacznik czeka" href="#kasa/${encodeURIComponent(kasa.id)}">gotówka do rozliczenia ${esc(zl(kasa.nierozliczona))}</a>` : kasa.liczen ? '<span class="znacznik potw">kasa rozliczona</span>' : ''}
+          ${s.prog.sprzedane !== null && s.faktBilety ? `<span class="znacznik">bilety ok. ${s.prog.sprzedane}</span>` : ''}</span></span>
+      <span class="kwoty-rozl"><b class="${s.wynik < 0 ? 'minus' : ''}">${esc(zl(s.wynik))}</b><small>wynik</small></span>
+    </li>`).join('') || '<li class="pusto">Brak wydarzeń dla wybranych filtrów.</li>'}</ul>
+  </section>`;
+}
+
+function klikRejestru(e) {
+  const b = e.target.closest('[data-akcja="rw-stan"]');
+  if (b) { rejestrWyd.stan = b.dataset.v; bezSkoku(renderRejestr); }
+}
+function zmianaRejestru(e) {
+  if (e.target.name === 'rw-rok') { rejestrWyd.rok = e.target.value; bezSkoku(renderRejestr); }
+}
+let zegarRW = null;
+function wejscieRejestru(e) {
+  if (e.target.name !== 'rw-szukaj') return;
+  clearTimeout(zegarRW);
+  zegarRW = setTimeout(() => {
+    rejestrWyd.szukaj = e.target.value;
+    const poz = e.target.selectionStart;
+    renderRejestr();
+    const i = $('[name="rw-szukaj"]'); if (i) { i.focus(); i.setSelectionRange(poz, poz); }
+  }, 250);
+}
+export const ekranRejestruWydarzen = { render: renderRejestr, klik: klikRejestru, zmiana: zmianaRejestru, wejscie: wejscieRejestru };
