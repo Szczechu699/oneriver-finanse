@@ -326,6 +326,55 @@ function paryAutomatyczne() {
   return wynik;
 }
 
+// ───────────────────────── paragony przy imporcie wyciągu ─────────────────────────
+
+/** Źródło przychodu dla wpływu za paragon / zamówienie (tylko, gdy taka kategoria jest w Słowniku). */
+export function kategoriaParagonu(d, parDoZam = null) {
+  const lista_ = glowne('wpływ').map(k => k.nazwa);
+  const jest = n => lista_.find(x => x.toLowerCase() === n.toLowerCase()) || '';
+  const z = d.zamowienie ? dane.zamowienia.find(x => String(x.id) === String(d.dok_id)) : (parDoZam || paryZamowienParagonow().parDoZam).get(kluczParagonu(d));
+  if (z && (z.wydarzenie || z.wydarzenie_id)) return jest('Stoiska i kiermasze');
+  if (!d.zamowienie && (d.podmiot === 'OFI' || String(d.magazyn_symbol || '').toUpperCase() === 'ONE')) return jest('Sklep internetowy');
+  return jest('Zamówienia stacjonarne i wysyłka');
+}
+
+/** Krótki opis paragonu do listy wyboru. */
+export const opisParagonuKrotko = (d, zostalo) => `${d.numer}${d.zamowienie ? ' (Stoisko)' : ''} · ${dataKrotko(String(d.data).slice(0, 10))} · ${zl(zostalo)}${d.kontrahent ? ' · ' + d.kontrahent : ''}`;
+
+/**
+ * Przygotowuje dobór paragonów dla wpływów z importu (liczone raz na cały plik).
+ * Zwraca funkcję (wpływ w formie transakcji) → paragony: najpierw numer zamówienia w tytule, potem zgodna kwota i nazwisko,
+ * zgodna kwota, nazwisko; dalej pozostałe sprzed wpływu (najnowsze pierwsze).
+ */
+export function paragonyDlaImportu() {
+  const { zamDoPar, parDoZam } = paryZamowienParagonow();
+  const lista_ = otwarteParagony().map(d => ({ d, klucz: kluczParagonu(d), zostalo: zostaloParagonu(d) }));
+  const kat = new Map();
+  const kategoria = x => { if (!kat.has(x.klucz)) kat.set(x.klucz, kategoriaParagonu(x.d, parDoZam)); return kat.get(x.klucz); };
+  return t => {
+    const kw = wplywPln(t);
+    if (!(kw > 0)) return [];
+    const nr = new Set(zamowieniaWTytule(t).map(z => kluczParagonu(zamDoPar.get(String(z.id)) || paragonZZamowienia(z))));
+    const waga = x => (x.nr ? 0 : x.dokladnie && x.nazwa ? 1 : x.dokladnie ? 2 : x.nazwa ? 3 : 9);
+    return lista_.map(x => {
+      const o = ocena(t, x.d, kw, x.zostalo);
+      if (!o && !nr.has(x.klucz)) return null;
+      const w = { ...x, ...(o || { dni: 0, nazwa: false, dokladnie: Math.abs(kw - x.zostalo) < GROSZE }), nr: nr.has(x.klucz) };
+      w.waga = waga(w);
+      w.kategoria = kategoria(x);
+      return w;
+    }).filter(Boolean).sort((a, b) => a.waga - b.waga || poDacie(b.d, a.d));
+  };
+}
+
+/** Wiersz ROZLICZENIA dla wpływu zapisanego z importu z wybranym paragonem. */
+export function rozliczenieZImportu(t, klucz, kwotaPln, juzUzyte = 0) {
+  const d = znajdzParagon(klucz);
+  if (!d) return null;
+  const kwota = zaokr(Math.min(kwotaPln, zostaloParagonu(d) - juzUzyte));
+  return kwota > 0.004 ? zParagonem(t, d, kwota, 'import wyciągu') : null;
+}
+
 // ───────────────────────── zapis ─────────────────────────
 
 /** kwotaPln – rozliczana kwota w zł; w „kwota” zapisuje się jej równowartość w walucie wpływu. */

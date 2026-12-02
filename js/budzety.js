@@ -109,7 +109,7 @@ let bf = null;
 function nowyBudzet(rodzaj = 'projekt') {
   return { id: null, nazwa: '', rodzaj, kwota: '', waluta: 'PLN', okres: 'miesiąc', data_od: rodzaj === 'cel' ? '' : dataLok(), data_do: '',
     kategorie: [], konta: rodzaj === 'cel' ? SKARBONKA : '', podmiot: '', kolor: rodzaj === 'cel' ? KOLORY[4] : KOLORY[0], status: 'aktywny', opis: '', oryginal: null,
-    auto_kwota: '', auto_konto: '', auto_data: dataLok(), miejsce: '', cena_biletu: '', dni: '', pojemnosc: '', prowizja_proc: '' };
+    auto_kwota: '', auto_konto: '', auto_data: dataLok(), miejsce: '', cena_biletu: '', dni: '', pojemnosc: '', prowizja_proc: '', zrodlo_przychodu: '' };
 }
 
 export function renderFormularz(id) {
@@ -155,7 +155,11 @@ export function renderFormularz(id) {
         <label class="pole"><span class="etykieta">Liczba dni</span><input name="dni" inputmode="numeric" value="${esc(bf.dni)}" placeholder="np. 2" autocomplete="off"></label>
         <label class="pole"><span class="etykieta">Pojemność sali (osób/dzień)</span><input name="pojemnosc" inputmode="numeric" value="${esc(bf.pojemnosc)}" placeholder="np. 170" autocomplete="off"></label>
         <label class="pole"><span class="etykieta">Prowizja platformy biletowej (%)</span><input name="prowizja_proc" inputmode="decimal" value="${esc(bf.prowizja_proc)}" placeholder="opcjonalnie" autocomplete="off"></label>
-      </div>` : ''}
+      </div>
+      <label class="pole"><span class="etykieta">Wpływy z biletów i gastro zapisuj jako</span>
+        <select name="zrodlo_przychodu">${(() => { const l = glowne('wpływ').map(k => k.nazwa); const dom = bf.zrodlo_przychodu || l.find(x => /stoisk|kiermasz/i.test(x)) || '';
+          return `<option value="">— wybierz —</option>${l.map(n => `<option ${n === dom ? 'selected' : ''}>${esc(n)}</option>`).join('')}`; })()}</select>
+        <span class="podpowiedz">Import wyciągu sam przypisze do wydarzenia wpływy z „bilet” albo „gastro” (kakao, ciasto, woda…) w tytule – z tą kategorią.</span></label>` : ''}
       ${r === 'projekt' || r === 'wydarzenie' ? `<div class="rzad">
         <label class="pole"><span class="etykieta">Od</span><input type="date" name="data_od" value="${esc(bf.data_od)}"></label>
         <label class="pole"><span class="etykieta">Do</span><input type="date" name="data_do" value="${esc(bf.data_do)}" min="${esc(bf.data_od)}"></label>
@@ -204,7 +208,7 @@ export function renderFormularz(id) {
 function zbierz() {
   const form = $('form[data-forma="budzet"]');
   if (!form) return;
-  ['nazwa', 'kwota', 'data_od', 'data_do', 'opis', 'auto_kwota', 'auto_konto', 'auto_data', 'miejsce', 'cena_biletu', 'dni', 'pojemnosc', 'prowizja_proc'].forEach(n => { if (form.elements[n]) bf[n] = form.elements[n].value; });
+  ['nazwa', 'kwota', 'data_od', 'data_do', 'opis', 'auto_kwota', 'auto_konto', 'auto_data', 'miejsce', 'cena_biletu', 'dni', 'pojemnosc', 'prowizja_proc', 'zrodlo_przychodu'].forEach(n => { if (form.elements[n]) bf[n] = form.elements[n].value; });
 }
 
 async function klik(e) {
@@ -256,7 +260,7 @@ async function zapisz() {
   };
   if (r === 'wydarzenie') {
     const n = v => (String(v ?? '').trim() === '' ? '' : zaokr(liczba(v)));
-    Object.assign(w, { kwota: '', miejsce: String(bf.miejsce || '').trim(), cena_biletu: n(bf.cena_biletu), dni: n(bf.dni), pojemnosc: n(bf.pojemnosc), prowizja_proc: n(bf.prowizja_proc) });
+    Object.assign(w, { kwota: '', zrodlo_przychodu: String(bf.zrodlo_przychodu || ''), miejsce: String(bf.miejsce || '').trim(), cena_biletu: n(bf.cena_biletu), dni: n(bf.dni), pojemnosc: n(bf.pojemnosc), prowizja_proc: n(bf.prowizja_proc) });
     if (!w.dni && w.data_od && w.data_do) w.dni = Math.max(1, Math.round((new Date(w.data_do) - new Date(w.data_od)) / 86400000) + 1);
   }
   const paczki = [{ karta: 'BUDZETY', wiersze: [w] }];

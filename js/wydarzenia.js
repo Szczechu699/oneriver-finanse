@@ -10,7 +10,7 @@ import { dane, wczytajDane, kwotaPLN, czyPrzeks, czyPrywatna } from './dane.js';
 import { kasaWydarzenia } from './kasa.js';
 
 export const KATEGORIE_KOSZTOW_WYD = ['Lokal', 'Artyści', 'Technika', 'Promocja i marketing', 'Transport', 'Catering', 'Honoraria zespołu', 'Inne'];
-export const KATEGORIE_PRZYCHODOW_WYD = ['Bilety', 'Sponsorzy', 'Inne'];
+export const KATEGORIE_PRZYCHODOW_WYD = ['Bilety', 'Gastro', 'Sponsorzy', 'Inne'];
 
 const num = v => { const n = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');

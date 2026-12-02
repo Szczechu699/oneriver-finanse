@@ -1101,3 +1101,17 @@ select, input, textarea { max-width: 100%; }
 .waluta-sekcji.nazwa-rachunku { font-family: inherit; font-size: 15px; overflow-wrap: anywhere; }
 .sekcja-wyciagu:has(.nazwa-rachunku) { grid-template-columns: 1fr auto; }
 .sekcja-wyciagu .nazwa-rachunku { grid-column: 1 / -1; overflow-wrap: normal; }
+/* import: wiersz nie wychodzi poza ekran, paragon / wydarzenie (0.21) */
+.gora-importu { grid-template-columns: 54px minmax(0, 1fr) auto; }
+.opis-importu, .wiersz-importu { min-width: 0; }
+.decyzja select.wybrany { border-color: var(--rzeka); background-color: color-mix(in srgb, var(--rzeka) 8%, var(--papier)); }
+.pasek-masowy .plus { color: #8FD39B; } .pasek-masowy .minus { color: #F0B4C9; }
+.pasek-masowy small { opacity: .8; }
+@media (max-width: 640px) {
+  .gora-importu { grid-template-columns: 46px minmax(0, 1fr) auto; }
+  .import-ekran .pasek-masowy { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; }
+  .import-ekran .pasek-masowy > span { grid-column: 1 / -1; font-size: 14px; }
+  .import-ekran .pasek-masowy select { max-width: none; width: 100%; min-height: 36px; font-size: 14px; }
+  .import-ekran .pasek-masowy button { min-height: 36px; }
+  .decyzja select { width: 100%; }
+}
