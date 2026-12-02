@@ -244,7 +244,7 @@ function htmlKont() {
   return `<ul class="lista-kont">${l.map(k => {
     const salda = Object.entries(s.get(k.nazwa)?.salda || {});
     return `<li><span class="etykieta-konta" style="--k:${esc(k.kolor)}">${esc(k.nazwa)}</span>
-      <span class="saldo-konta">${salda.length ? salda.map(([w, v]) => `<b class="${v < 0 ? 'minus' : ''}">${esc(kwotaTxt(v, w))}</b>`).join(' ') : '<span class="pusto">saldo nieustalone</span>'}</span></li>`;
+      <span class="saldo-konta">${salda.length ? salda.map(([w, v]) => `<b class="${v < 0 ? 'minus' : ''}">${esc(kwotaTxt(v, w))}</b>`).join(' ') : '<span class="pusto">saldo nieustalone</span>'}${s.get(k.nazwa)?.nierozliczone ? `<small class="nierozliczone-kasy">w tym ${esc(kwotaTxt(s.get(k.nazwa).nierozliczone))} sprzedaży gotówkowej przed liczeniem kasy</small>` : ''}</span></li>`;
   }).join('')}</ul>`;
 }
 

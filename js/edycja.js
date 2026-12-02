@@ -73,6 +73,7 @@ function renderKonta() {
     return `<a class="karta-konta" href="#konto/${encodeURIComponent(k.id)}" style="--k:${esc(k.kolor)}">
       <span class="gora-karty"><b>${esc(k.nazwa)}</b><span>${esc(k.waluta || 'różne waluty')}</span></span>
       <span class="saldo">${salda.length ? salda.map(([w, v]) => `<b class="${v < 0 ? 'minus' : 'plus'}">${esc(kwotaTxt(v, w))}</b>`).join('') : '<span class="pusto">saldo nieustalone</span>'}</span>
+      ${s?.nierozliczone ? `<span class="dol-karty">w tym ${esc(kwotaTxt(s.nierozliczone))} sprzedaży gotówkowej przed liczeniem kasy</span>` : ''}
       <span class="dol-karty">${s?.liczba || 0} ${odmiana(s?.liczba || 0, 'transakcja', 'transakcje', 'transakcji')}${s?.odDaty ? `, saldo od ${esc(s.odDaty)}` : ''}${k.podmiot ? `, domyślnie ${esc(k.podmiot)}` : ''}${k.wirtualne ? ', wirtualne' : ''}</span>
     </a>`;
   };

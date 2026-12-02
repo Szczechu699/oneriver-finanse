@@ -6,7 +6,7 @@
 // Ekrany: #kasa (lista kas), #kasa/<id kasy> (liczenie), #kasa/l:<id liczenia> (szczegóły).
 
 import { $, $$, esc, zaokr, kwotaTxt, dataLok, dataKrotko, uuid, odmiana, toast, okno, bezSkoku, liczba, liczbaNaTekst } from './util.js';
-import { dane, wczytajDane, konta, atrybuty, lista, saldoNaDzien, glowne, BEZ_WYCIAGU, kierunek } from './dane.js';
+import { dane, wczytajDane, konta, atrybuty, lista, saldoNaDzien, glowne, BEZ_WYCIAGU, kierunek, ustawDodatkiKont } from './dane.js';
 import { mozePrywatne } from './api.js';
 import * as sync from './sync.js';
 import { htmlZalacznikow } from './podglad.js';
@@ -157,6 +157,20 @@ const nierozliczone = (kasaId, doDnia = '9999') => {
 };
 const ostatnieLiczenie = kasaId => aktywneLiczenia().filter(l => l.kasa === kasaId).sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.utworzono).localeCompare(String(a.utworzono)))[0];
 
+/** Nierozliczona sprzedaż gotówkowa wg konta kasy – doliczana do salda konta (stanKont w dane.js). */
+ustawDodatkiKont(() => {
+  const m = new Map();
+  const r = rozliczoneKlucze();
+  const kontoKasy_ = new Map();
+  sprzedazGotowkowa().forEach(p => {
+    if (r.has(p.klucz)) return;
+    if (!kontoKasy_.has(p.kasa)) kontoKasy_.set(p.kasa, kasaZId(p.kasa)?.konto || '');
+    const k = kontoKasy_.get(p.kasa);
+    if (k) m.set(k, zaokr((m.get(k) || 0) + p.kwota));
+  });
+  return m;
+});
+
 /** Kasa wydarzenia o tej nazwie: nierozliczona gotówka i ostatnie liczenie (do ekranu wydarzenia). */
 export function kasaWydarzenia(nazwa) {
   const id = PREFIKS_WYD + String(nazwa || '').trim();
@@ -196,8 +210,7 @@ function renderLista() {
       <div class="kasa-gora"><b>${esc(k.wydarzenie ? k.nazwa : 'Kasa ' + k.nazwa)}</b><small>${esc(k.opis)}${k.konto ? ' · konto ' + esc(k.konto) : ' · <span class="ostrzezenie">brak konta kasy</span>'}</small></div>
       <dl class="kasa-liczby">
         <div><dt>Nierozliczona sprzedaż gotówkowa</dt><dd>${esc(kwotaTxt(suma))}<small>${n.length} ${odmiana(n.length, 'pozycja', 'pozycje', 'pozycji')}${n.length ? ` od ${esc(dataKrotko(n[0].data))}` : ''}</small></dd></div>
-        <div><dt>Saldo konta kasy (zaksięgowane)</dt><dd>${esc(kwotaTxt(saldo))}</dd></div>
-        <div class="kasa-teraz"><dt>Powinno być teraz w kasie</dt><dd>${esc(kwotaTxt(zaokr(saldo + suma)))}<small>saldo + nierozliczona sprzedaż</small></dd></div>
+        <div class="kasa-teraz"><dt>Saldo kasy</dt><dd>${esc(kwotaTxt(zaokr(saldo + suma)))}<small>${suma ? `zaksięgowane ${esc(kwotaTxt(saldo))} + nierozliczona sprzedaż ${esc(kwotaTxt(suma))}` : 'tyle powinno być w kasie'}</small></dd></div>
         <div><dt>Ostatnie liczenie</dt><dd>${ost ? `<a href="#kasa/l:${encodeURIComponent(ost.id)}">${esc(dataKrotko(dzien(ost.data)))}</a><small>${num(ost.roznica) ? 'różnica ' + esc(kwotaTxt(num(ost.roznica))) : 'bez różnicy'}</small>` : '—'}</dd></div>
       </dl>
       <a class="przycisk${n.length || saldo ? '' : ' drugorzedny'}" href="#kasa/${encodeURIComponent(k.id)}">Rozlicz kasę</a>

@@ -219,6 +219,10 @@ export function grupaDla(id) {
 }
 
 // ── konta: saldo = saldo początkowe + ruchy od daty salda ──
+// Kasy gotówkowe: do salda dolicza się sprzedaż gotówkową jeszcze nierozliczoną w kasie (zaksięguje ją dopiero liczenie).
+// kasa.js podaje te kwoty przez ustawDodatkiKont – bez importu w drugą stronę.
+let dodatkiKont = () => new Map();
+export const ustawDodatkiKont = fn => { dodatkiKont = fn; };
 export function stanKont() {
   const stan = new Map();
   konta(true).forEach(k => {
@@ -239,6 +243,15 @@ export function stanKont() {
     const w = t.waluta || s.konto.waluta || 'PLN';
     s.salda[w] = zaokr((s.salda[w] || 0) + (kierunek(t) === 'wpływ' ? 1 : -1) * (Number(t.kwota) || 0));
   }
+  let dodatki = new Map();
+  try { dodatki = dodatkiKont(); } catch { /* bez dodatków */ }
+  dodatki.forEach((kwota, nazwa) => {
+    const s = stan.get(nazwa);
+    if (!s || !(kwota > 0)) return;
+    const w = s.konto.waluta || 'PLN';
+    s.salda[w] = zaokr((s.salda[w] || 0) + kwota);
+    s.nierozliczone = kwota;
+  });
   return stan;
 }
 
