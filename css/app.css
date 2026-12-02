@@ -1152,3 +1152,4 @@ select, input, textarea { max-width: 100%; }
 .rodzaj-zgloszenia .chip { display: inline-flex; align-items: center; gap: 6px; }
 .rodzaj-zgloszenia input[type=radio] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; }
 .zrzut-zgloszenia .podglad-obraz { max-height: 38vh; }
+.kasa-liczby .kasa-teraz dt, .kasa-liczby .kasa-teraz dd { font-weight: 800; color: var(--atrament); }

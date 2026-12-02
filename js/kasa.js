@@ -196,7 +196,8 @@ function renderLista() {
       <div class="kasa-gora"><b>${esc(k.wydarzenie ? k.nazwa : 'Kasa ' + k.nazwa)}</b><small>${esc(k.opis)}${k.konto ? ' · konto ' + esc(k.konto) : ' · <span class="ostrzezenie">brak konta kasy</span>'}</small></div>
       <dl class="kasa-liczby">
         <div><dt>Nierozliczona sprzedaż gotówkowa</dt><dd>${esc(kwotaTxt(suma))}<small>${n.length} ${odmiana(n.length, 'pozycja', 'pozycje', 'pozycji')}${n.length ? ` od ${esc(dataKrotko(n[0].data))}` : ''}</small></dd></div>
-        <div><dt>Saldo konta kasy</dt><dd>${esc(kwotaTxt(saldo))}</dd></div>
+        <div><dt>Saldo konta kasy (zaksięgowane)</dt><dd>${esc(kwotaTxt(saldo))}</dd></div>
+        <div class="kasa-teraz"><dt>Powinno być teraz w kasie</dt><dd>${esc(kwotaTxt(zaokr(saldo + suma)))}<small>saldo + nierozliczona sprzedaż</small></dd></div>
         <div><dt>Ostatnie liczenie</dt><dd>${ost ? `<a href="#kasa/l:${encodeURIComponent(ost.id)}">${esc(dataKrotko(dzien(ost.data)))}</a><small>${num(ost.roznica) ? 'różnica ' + esc(kwotaTxt(num(ost.roznica))) : 'bez różnicy'}</small>` : '—'}</dd></div>
       </dl>
       <a class="przycisk${n.length || saldo ? '' : ' drugorzedny'}" href="#kasa/${encodeURIComponent(k.id)}">Rozlicz kasę</a>
