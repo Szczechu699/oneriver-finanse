@@ -21,7 +21,8 @@ import { ekran as ekranRozliczen } from './rozliczenia.js';
 import { ekran as ekranKasy } from './kasa.js';
 import { ekran as ekranOsob } from './osoby.js';
 import { ekran as ekranRejestru } from './rejestr.js';
-import { ekran as ekranZgloszen, zapamietajEkran } from './zgloszenia.js';
+import { ekran as ekranZgloszen, zapamietajEkran, trybZgloszenia } from './zgloszenia.js';
+import { podgladZalacznika } from './podglad.js';
 
 // Pozycje menu: [trasa, etykieta, ikona, na telefonie w dolnym pasku?]
 const MENU = [
@@ -76,6 +77,8 @@ function render() {
   }
 
   const [ekran, zakladka] = TRASY[widok];
+  // poprzedni ekran – formularz wraca po zapisie tam, skąd przyszedł (np. do budżetu wydarzenia)
+  if (location.hash !== window.__orBiezacy) { window.__orPoprzedni = window.__orBiezacy || ''; window.__orBiezacy = location.hash; }
   if (widok !== 'zgloszenia') zapamietajEkran(location.hash, MENU.find(m => m[0] === zakladka)?.[1] || widok);
   aktywny = ekran;
   $$('.menu a').forEach(a => {
@@ -162,11 +165,16 @@ async function start() {
 
   window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
   const widok = $('#widok');
-  widok.addEventListener('click', e => aktywny?.klik?.(e));
+  widok.addEventListener('click', e => {
+    const zal = e.target.closest('[data-zal]');
+    if (zal) { e.preventDefault(); e.stopPropagation(); podgladZalacznika(zal.dataset.zal); return; }
+    aktywny?.klik?.(e);
+  });
   widok.addEventListener('change', e => aktywny?.zmiana?.(e));
   widok.addEventListener('input', e => aktywny?.wejscie?.(e));
   widok.addEventListener('submit', e => { e.preventDefault(); aktywny?.submit?.(e.target); });
   $('.menu .przycisk-wiecej').addEventListener('click', pokazWiecej);
+  $('#zglos')?.addEventListener('click', e => { e.stopPropagation(); trybZgloszenia(); });
 
   $('#sync').addEventListener('click', () => {
     const s = sync.stanSynchronizacji();
@@ -191,7 +199,9 @@ async function start() {
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').then(reg => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      // sprawdzaj nową wersję przy każdym powrocie do aplikacji (telefon trzyma PWA otwartą całymi dniami)
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
       reg.addEventListener('updatefound', () => {
         const nowy = reg.installing;
         nowy?.addEventListener('statechange', () => {

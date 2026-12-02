@@ -480,6 +480,7 @@ export function renderDodaj(trasa = null, id = null) {
       const g = grupaDla(id);
       if (!g) return brak('Nie ma takiej transakcji', 'Mogła zostać usunięta z arkusza.', '#lista', 'Lista transakcji');
       f = formularzZGrupy(g);
+      if (/^#wydarzenie\//.test(window.__orPoprzedni || '')) f.powrot = window.__orPoprzedni;
     }
   } else if (trasa === 'plan') {
     if (!f || f.planId !== id) {
@@ -512,6 +513,7 @@ export function renderDodaj(trasa = null, id = null) {
       f = nowyFormularz();
       f.budzet = bId;
       f.pozycja_budzetu = pId || '';
+      f.powrot = '#wydarzenie/' + encodeURIComponent(bId);
       if (poz) {
         f.typ = poz.typ === 'przychód' ? 'wpływ' : 'wydatek';
         f.kontrahent = poz.pozycja || '';
@@ -540,8 +542,10 @@ export function renderDodaj(trasa = null, id = null) {
     ? (f.pozyczka.rodzaj === 'udzielona' ? 'pozyczka-plus' : 'pozyczka-minus')
     : { wydatek: 'wydatek', 'wpływ': 'wplyw', 'przeksięgowanie': 'przeks', wymiana: 'wymiana' }[f.typ];
 
+  const wydPowrotu = f.powrot ? dane.budzety.find(b => '#wydarzenie/' + encodeURIComponent(b.id) === f.powrot) : null;
   $('#widok').innerHTML = `
   <section class="ekran dodaj typ-${klasaTypu}">
+    ${f.powrot ? `<a class="wstecz powrot-formularza" href="${esc(f.powrot)}">${wydPowrotu ? `Wróć do wydarzenia „${esc(wydPowrotu.nazwa)}”` : 'Wróć'}</a>` : ''}
     <div class="kolumna-kwoty">
       <div class="panel-kwoty">
         <div class="typy" role="group" aria-label="Rodzaj transakcji">
@@ -1076,7 +1080,12 @@ export async function zapiszFormularz() {
   zapamietaj({ konto: f.konto, podmiot: f.podmiot });
   await wczytajDane();
   const offline = !navigator.onLine;
-  if (f.tryb === 'edycja') {
+  if (f.powrot) {
+    toast((f.tryb === 'edycja' ? 'Zapisano zmiany.' : `Zapisano ${kwotaTxt(kwota, waluta)}.`) + (offline ? ' Wyślę po powrocie internetu.' : ''), 'ok');
+    const dokad = f.powrot;
+    f = null;
+    location.hash = dokad;
+  } else if (f.tryb === 'edycja') {
     toast('Zapisano zmiany.' + (offline ? ' Wyślę je po powrocie internetu.' : ''), 'ok');
     f = null;
     location.hash = '#lista';

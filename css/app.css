@@ -1125,3 +1125,30 @@ select, input, textarea { max-width: 100%; }
 .kwota-czesci small { font-size: 12px; color: var(--szary); }
 .kwota-czesci .minus { color: var(--wydatek); }
 .przyciski-podzialu { display: flex; flex-wrap: wrap; gap: 8px; }
+.dodaj > .powrot-formularza { grid-column: 1 / -1; margin-bottom: -16px; }
+.zal-podglad { all: unset; cursor: pointer; display: inline-block; font-size: 13px; padding: 2px 8px; margin: 2px 4px 0 0; border-radius: 999px; background: var(--papier-2); border: 1px solid var(--linia); color: var(--atrament); }
+.zal-podglad:hover, .zal-podglad:focus-visible { border-color: var(--rzeka); }
+.podglad-pliku { display: grid; place-items: center; background: var(--papier-2); border-radius: 10px; overflow: hidden; }
+.podglad-obraz { max-width: 100%; max-height: 70vh; object-fit: contain; }
+.podglad-ramka { width: 100%; height: 70vh; border: 0; background: #fff; }
+.ruch-kasy { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: start; }
+.ruch-kasy .ruch-opis { display: grid; gap: 2px; min-width: 0; }
+.ruch-kasy .ruch-opis small { color: var(--szary); overflow-wrap: anywhere; }
+.kasa-pozycje li.ruch { display: flex; align-items: center; }
+.kasa-pozycje li.ruch > .kp-opis { display: grid; gap: 2px; justify-items: start; }
+.kasa-pozycje li.ruch > .kp-kwota { padding-right: 12px; }
+.kasa-ruchy li.ruch-kasy { grid-template-columns: 70px 1fr auto; }
+/* ── zgłoszenia z każdego ekranu (0.23) ── */
+.zglos { border: 1px solid #4C7E7A; background: transparent; color: #EEF4F2; padding: 7px 12px; border-radius: 999px; font-size: 14.5px; white-space: nowrap; cursor: pointer; }
+.zglos:hover { background: rgb(255 255 255 / .08); }
+@media (max-width: 600px) { .zglos span { display: none; } .zglos { padding: 7px 11px; } }
+@media (min-width: 900px) { .zglos { order: 10; } }
+.tryb-zgloszenia #widok, .tryb-zgloszenia .bok { cursor: crosshair; }
+.tryb-zgloszenia .zglos { background: var(--kukurydza); color: #2A1F02; border-color: var(--kukurydza); }
+.pasek-zgloszenia { position: fixed; z-index: 1000; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+  max-width: calc(100vw - 20px); padding: 10px 14px; border-radius: 14px; background: #1E2523; color: #fff; box-shadow: 0 8px 28px rgb(0 0 0 / .3); font-size: 15px; }
+.pasek-zgloszenia button { border: 1px solid rgb(255 255 255 / .4); background: transparent; color: #fff; border-radius: 999px; padding: 5px 12px; font-size: 14px; }
+.ramka-zgloszenia { position: fixed; z-index: 999; display: none; pointer-events: none; border: 3px solid #E0322B; border-radius: 6px; background: rgb(224 50 43 / .08); transition: all .08s; }
+.rodzaj-zgloszenia .chip { display: inline-flex; align-items: center; gap: 6px; }
+.rodzaj-zgloszenia input[type=radio] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; }
+.zrzut-zgloszenia .podglad-obraz { max-height: 38vh; }

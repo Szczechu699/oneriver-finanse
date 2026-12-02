@@ -9,6 +9,7 @@ import { $, $$, esc, zaokr, kwotaTxt, dataLok, dataKrotko, uuid, odmiana, toast,
 import { dane, wczytajDane, konta, atrybuty, lista, saldoNaDzien, glowne, BEZ_WYCIAGU, kierunek } from './dane.js';
 import { mozePrywatne } from './api.js';
 import * as sync from './sync.js';
+import { htmlZalacznikow } from './podglad.js';
 
 const num = v => (isFinite(Number(String(v ?? '').replace(',', '.'))) ? Number(String(v ?? '').replace(',', '.')) : 0);
 const normTxt = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').trim();
@@ -323,7 +324,11 @@ function renderLiczenie(id) {
         : '<p class="pusto">Brak nierozliczonej sprzedaży gotówkowej do tego dnia.</p>'}
 
       ${ruchy.length ? `<details class="kasa-ruchy"><summary>Ruchy na koncie kasy od ostatniego liczenia (${ruchy.length}) – są już w saldzie</summary>
-        <ul>${ruchy.map(t => `<li><span>${esc(dataKrotko(dzien(t.data_operacji)))}</span><span>${esc(t.kontrahent || t.kategoria || t.zrodlo_przychodu || t.opis || t.typ)}</span>
+        <ul>${ruchy.map(t => `<li class="ruch-kasy"><span>${esc(dataKrotko(dzien(t.data_operacji)))}</span>
+          <span class="ruch-opis"><a href="#edytuj/${encodeURIComponent(t.id)}">${esc(t.kontrahent || t.kategoria || t.zrodlo_przychodu || t.opis || t.typ)}</a>
+            ${[t.kategoria || t.zrodlo_przychodu, t.podkategoria].filter(Boolean).length ? `<small>${esc([t.kategoria || t.zrodlo_przychodu, t.podkategoria].filter(Boolean).join(' · '))}</small>` : ''}
+            ${t.opis && t.opis !== t.kontrahent ? `<small>Uwagi: ${esc(t.opis)}</small>` : ''}
+            ${htmlZalacznikow(t.zalacznik) ? `<span>${htmlZalacznikow(t.zalacznik)}</span>` : ''}</span>
           <b>${kierunek(t) === 'wpływ' ? '+' : '−'}${esc(kwotaTxt(num(t.kwota)))}</b></li>`).join('')}</ul></details>` : ''}
 
       <div id="kasa-rachunek">${htmlPodsumowaniaLiczenia(kasa)}</div>
@@ -384,8 +389,9 @@ function renderSzczegoly(id) {
   const inne = ruchy.filter(t => kierunek(t) === 'wpływ');
   const sumaR = l_ => zaokr(l_.reduce((x, t) => x + num(t.kwota), 0));
   const gotowkaPryw = kontoGotowkiPrywatnej();
-  const wierszRuchu = t => `<li><span class="kp-opis"><b><a href="#edytuj/${encodeURIComponent(t.id)}">${esc(t.kontrahent || t.opis || t.kategoria || t.zrodlo_przychodu || t.typ)}</a></b>
-      <small>${esc(dataKrotko(dzien(t.data_operacji)))} · ${esc([t.kategoria || t.zrodlo_przychodu, t.podkategoria, /^przeksięgowanie/.test(t.typ) ? 'przeksięgowanie' : ''].filter(Boolean).join(' · ') || t.typ)}</small></span>
+  const wierszRuchu = t => `<li class="ruch"><span class="kp-opis"><b><a href="#edytuj/${encodeURIComponent(t.id)}">${esc(t.kontrahent || t.opis || t.kategoria || t.zrodlo_przychodu || t.typ)}</a></b>
+      <small>${esc(dataKrotko(dzien(t.data_operacji)))} · ${esc([t.kategoria || t.zrodlo_przychodu, t.podkategoria, /^przeksięgowanie/.test(t.typ) ? 'przeksięgowanie' : ''].filter(Boolean).join(' · ') || t.typ)}</small>
+      ${t.opis && t.kontrahent && t.opis !== t.kontrahent ? `<small>Uwagi: ${esc(t.opis)}</small>` : ''}${htmlZalacznikow(t.zalacznik) ? `<span>${htmlZalacznikow(t.zalacznik)}</span>` : ''}</span>
       <span class="kp-kwota">${kierunek(t) === 'wpływ' ? '+' : '−'}${esc(kwotaTxt(num(t.kwota)))}</span></li>`;
   $('#widok').innerHTML = `
   <section class="ekran rozliczenia-ekran kasa-ekran">

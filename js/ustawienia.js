@@ -6,7 +6,7 @@ import { ustawienia, zapiszUstawienia, skonfigurowane, wywolaj, wersjaApi, uzytk
 import { $, esc, toast, okno } from './util.js';
 import { dane, wczytajDane, konta } from './dane.js';
 
-export const WERSJA = '0.22.1';
+export const WERSJA = '0.23.0';
 export const WYMAGANE_API = 6;
 
 export function render(komunikat = '') {
@@ -68,7 +68,9 @@ export function render(komunikat = '') {
     <div class="karta-ustawien">
       <h2>To urządzenie</h2>
       <p>Wersja aplikacji ${WERSJA}. Dane działają bez internetu i wysyłają się same, gdy wróci połączenie.</p>
-      <div class="przyciski"><button type="button" class="niebezpieczny" data-akcja="wyczysc">Usuń dane z tego urządzenia</button></div>
+      <div class="przyciski"><button type="button" data-akcja="aktualizuj">Pobierz najnowszą wersję</button>
+        <button type="button" class="niebezpieczny" data-akcja="wyczysc">Usuń dane z tego urządzenia</button></div>
+      <p class="podpowiedz">„Pobierz najnowszą wersję” czyści zapisane pliki aplikacji (nie dane) i wczytuje ją od nowa z internetu.</p>
     </div>`}
   </section>`;
 }
@@ -149,6 +151,16 @@ async function klik(e) {
     const i = b.previousElementSibling;
     i.type = i.type === 'password' ? 'text' : 'password';
     b.textContent = i.type === 'password' ? 'Pokaż' : 'Ukryj';
+  } else if (akcja === 'aktualizuj') {
+    if (!navigator.onLine) { toast('Brak internetu – nową wersję pobierzesz, gdy wróci połączenie.', 'blad'); return; }
+    b.disabled = true;
+    try {
+      const rej = await navigator.serviceWorker?.getRegistrations?.() || [];
+      await Promise.all(rej.filter(r => !/\/(stoisko|zamow)\//.test(r.scope) && r.scope.startsWith(location.href.split('#')[0].replace(/index\.html$/, ''))).map(r => r.unregister()));
+      const klucze = await caches.keys();
+      await Promise.all(klucze.filter(k => k.startsWith('or-finanse')).map(k => caches.delete(k)));
+    } catch { /* i tak odświeżamy */ }
+    location.reload();
   } else if (akcja === 'kopia') {
     await zrobKopie(b);
   } else if (akcja === 'synchronizuj' || akcja === 'pelna') {

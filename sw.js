@@ -1,17 +1,19 @@
 // Service worker: trzyma pliki aplikacji w pamięci urządzenia, żeby działała bez internetu.
 // Przy każdej nowej wersji aplikacji zmień WERSJA.
-const WERSJA = 'or-finanse-0.22.1';
+const WERSJA = 'or-finanse-0.23.0';
 const PLIKI = [
   './', './index.html', './css/app.css',
   './js/app.js', './js/db.js', './js/api.js', './js/sync.js',
   './js/util.js', './js/dane.js', './js/formularz.js', './js/ikony.js', './js/lista.js', './js/planowane.js',
-  './js/pozyczki.js', './js/budzety.js', './js/edycja.js', './js/ustawienia.js', './js/podsumowanie.js', './js/sprzedaz.js', './js/dziennik.js', './js/importy.js', './js/rozliczenia.js', './js/kasa.js', './js/wydarzenia.js', './js/przelew.js', './js/osoby.js', './js/rejestr.js', './js/zgloszenia.js', './vendor/qrcode/qrcode.js', './js/kategorie.js',
+  './js/pozyczki.js', './js/budzety.js', './js/edycja.js', './js/ustawienia.js', './js/podsumowanie.js', './js/sprzedaz.js', './js/dziennik.js', './js/importy.js', './js/rozliczenia.js', './js/kasa.js', './js/wydarzenia.js', './js/przelew.js', './js/osoby.js', './js/rejestr.js', './js/zgloszenia.js', './vendor/qrcode/qrcode.js', './vendor/html-to-image/html-to-image.js', './js/podglad.js', './js/kategorie.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 const CZCIONKI = 'or-finanse-czcionki';
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(WERSJA).then(c => c.addAll(PLIKI)).then(() => self.skipWaiting()));
+  // cache: 'reload' – pliki prosto z serwera, nie z pamięci przeglądarki (GitHub Pages trzyma je tam do 10 minut,
+  // przez co nowa wersja mogła zapisać stare pliki i aplikacja „nie chciała się zaktualizować”)
+  e.waitUntil(caches.open(WERSJA).then(c => c.addAll(PLIKI.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
