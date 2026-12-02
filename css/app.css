@@ -1098,3 +1098,6 @@ select, input, textarea { max-width: 100%; }
 .pasek-masowy button { white-space: normal; text-align: left; max-width: 100%; }
 [hidden] { display: none !important; }
 .wpis-rejestru .opis, .wiersz-osoby .opis, .zgloszenie .opis, .zgloszenie .tytul { white-space: normal; overflow-wrap: anywhere; }
+.waluta-sekcji.nazwa-rachunku { font-family: inherit; font-size: 15px; overflow-wrap: anywhere; }
+.sekcja-wyciagu:has(.nazwa-rachunku) { grid-template-columns: 1fr auto; }
+.sekcja-wyciagu .nazwa-rachunku { grid-column: 1 / -1; overflow-wrap: normal; }

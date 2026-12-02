@@ -89,7 +89,20 @@ export function rozbierzOpisMbank(opis) {
   return { kontrahent: NAZWA_WIELKIMI(kontrahent), tytul, rodzaj, rodzajOp, rachunek };
 }
 
-/** mBank „Lista operacji” (CSV, średniki). Zwraca też numer rachunku i sumy z nagłówka do kontroli. */
+/** Data z mBanku: „2026-11-01” albo „1.11.2026” / „01.11.2026” (plik zapisany ponownie w Excelu / Numbers) → RRRR-MM-DD. */
+function dataMbank(t) {
+  const s = String(t || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = /^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})$/.exec(s);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+}
+
+/**
+ * mBank „Lista operacji” (CSV, średniki). Zwraca też numer rachunku i sumy z nagłówka do kontroli.
+ * Lista z kilku rachunków naraz dzieli się na części – każdy rachunek importuje się na swoje konto
+ * (kolumna „#Rachunek”, np. „GŁOWNE INTENSIVE 9611 ... 2198”, wskazuje rachunek z nagłówka po pierwszych i ostatnich cyfrach).
+ * Operacje oznaczone „transakcja nierozliczona” (blokady kartowe) są pomijane – wrócą w następnym wyciągu jako zaksięgowane.
+ */
 function parsujMbank(tekst) {
   const linie = tekst.replace(/^﻿/, '').split(/\r?\n/);
   const iNagl = linie.findIndex(l => /^#Data operacji;/i.test(l.trim()));
@@ -99,34 +112,64 @@ function parsujMbank(tekst) {
   const k = {
     data: kol('data operacji'), ksieg: kol('data księgowania'), opis: kol('opis operacji'), tytul: kol('tytuł'),
     nadawca: kol('nadawca'), rachunek: kol('numer konta'), kategoria: kol('kategoria'), kwota: kol('kwota'),
+    wlasny: naglowek.findIndex(c => c === 'rachunek'),
   };
   const glowa = linie.slice(0, iNagl).join('\n');
-  const iban = (/(\d{26})/.exec(glowa.replace(/ /g, '')) || [])[1] || '';
-  const nazwaRachunku = (/#dla rachunków:;\s*\n\s*([^;\n]*)/i.exec(glowa) || [])[1]?.trim() || '';
-  const okres = /#Za okres:;\s*\n\s*(\d{2})\.(\d{2})\.(\d{4});(\d{2})\.(\d{2})\.(\d{4})/.exec(glowa);
-  const sumy = /#Waluta;#Wpływy;#Wydatki;\s*\n\s*([A-Z]{3});([^;]*);([^;]*);/.exec(glowa);
-  const operacje = [];
+  // rachunki z nagłówka: „NAZWA - 26 cyfr” po „#dla rachunków:”
+  const iRach = linie.findIndex(l => /#dla rachunków:/i.test(l));
+  const rachunki = [];
+  if (iRach >= 0) {
+    for (let i = iRach + 1; i < iNagl; i++) {
+      const m = /^\s*([^;#]*?)\s+-\s+(\d{26})\s*;?/.exec(linie[i]);
+      if (m) rachunki.push({ nazwa: m[1].trim(), iban: m[2] });
+      else if (/^\s*#/.test(linie[i])) break;
+    }
+  }
+  const iban = rachunki[0]?.iban || (/(\d{26})/.exec(glowa.replace(/ /g, '')) || [])[1] || '';
+  const nazwaRachunku = rachunki[0]?.nazwa || (/#dla rachunków:;\s*\n\s*([^;\n]*)/i.exec(glowa) || [])[1]?.trim() || '';
+  const okres = /#Za okres:;*\s*\n\s*(\d{1,2})\.(\d{1,2})\.(\d{4});(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(glowa);
+  const dwie = x => String(x).padStart(2, '0');
+  const od = okres ? `${okres[3]}-${dwie(okres[2])}-${dwie(okres[1])}` : '';
+  const do_ = okres ? `${okres[6]}-${dwie(okres[5])}-${dwie(okres[4])}` : '';
+  const sumy = /#Waluta;#Wpływy;#Wydatki;*\s*\n\s*([A-Z]{3});([^;]*);([^;]*);?/.exec(glowa);
+
+  /** Który rachunek z nagłówka: „GŁOWNE INTENSIVE 9611 ... 2198” → pierwsze 4 i ostatnie 4 cyfry. */
+  const rachunekWiersza = t => {
+    if (rachunki.length < 2) return 0;
+    const m = /(\d{4})\s*\.{2,}\s*(\d{4})\s*$/.exec(String(t || '').trim());
+    const i = m ? rachunki.findIndex(r => r.iban.startsWith(m[1]) && r.iban.endsWith(m[2])) : -1;
+    if (i >= 0) return i;
+    const n = String(t || '').replace(/\s*\d{4}\s*\.{2,}.*$/, '').trim().toLowerCase();
+    const j = rachunki.findIndex(r => r.nazwa.toLowerCase() === n);
+    return j >= 0 ? j : 0;
+  };
+
+  const czesci = (rachunki.length > 1 ? rachunki : [{ nazwa: nazwaRachunku, iban }]).map(r => ({ ...r, operacje: [], nierozliczone: 0 }));
   for (let i = iNagl + 1; i < linie.length; i++) {
     const l = linie[i].trim();
-    if (!l || !/^\d{4}-\d{2}-\d{2};/.test(l)) continue;
+    if (!l || !/^(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4});/.test(l)) continue;
     const c = podzielCsv(l);
     const kw = kwotaZTekstu(c[k.kwota]);
     if (!kw) continue;
     const opis = k.opis >= 0 ? c[k.opis] : [c[k.nadawca], c[k.tytul]].filter(Boolean).join(', ');
-    const r = rozbierzOpisMbank(opis);
-    operacje.push({
-      data: c[k.data], data_ksiegowania: k.ksieg >= 0 ? c[k.ksieg] : '', opis: opis.replace(/\s{2,}/g, ' ').trim(),
+    const cz = czesci[k.wlasny >= 0 ? rachunekWiersza(c[k.wlasny]) : 0];
+    if (/transakcja nierozliczona/i.test(opis)) { cz.nierozliczone++; continue; }
+    const r = rozbierzOpisMbank(opis.replace(/\s*transakcja nierozliczona\s*$/i, ''));
+    cz.operacje.push({
+      data: dataMbank(c[k.data]), data_ksiegowania: k.ksieg >= 0 ? dataMbank(c[k.ksieg]) : '', opis: opis.replace(/\s{2,}/g, ' ').trim(),
       kwota: kw.kwota, waluta: kw.waluta || 'PLN', kategoria_banku: k.kategoria >= 0 ? c[k.kategoria] : '',
       ...r, rachunek: r.rachunek || (k.rachunek >= 0 ? String(c[k.rachunek] || '').replace(/\D/g, '') : ''), surowy: l,
     });
   }
+  const jeden = czesci.length === 1;
   return {
     bank: 'mBank',
-    sekcje: [{
-      waluta: sumy?.[1] || operacje[0]?.waluta || 'PLN', ibany: iban ? [iban] : [], nazwaRachunku, operacje,
-      od: okres ? `${okres[3]}-${okres[2]}-${okres[1]}` : '', do: okres ? `${okres[6]}-${okres[5]}-${okres[4]}` : '',
-      kontrola: sumy ? { wplywy: kwotaZTekstu(sumy[2])?.kwota ?? null, wydatki: kwotaZTekstu(sumy[3])?.kwota ?? null } : null,
-    }],
+    sekcje: czesci.map(cz => ({
+      waluta: sumy?.[1] || cz.operacje[0]?.waluta || 'PLN', ibany: cz.iban ? [cz.iban] : [], nazwaRachunku: cz.nazwa,
+      etykieta: jeden ? '' : cz.nazwa, operacje: cz.operacje, nierozliczone: cz.nierozliczone, od, do: do_,
+      // sumy z nagłówka dotyczą całej listy – do kontroli tylko przy jednym rachunku i bez pominiętych blokad
+      kontrola: sumy && jeden && !cz.nierozliczone ? { wplywy: kwotaZTekstu(sumy[2])?.kwota ?? null, wydatki: kwotaZTekstu(sumy[3])?.kwota ?? null } : null,
+    })),
   };
 }
 
@@ -622,7 +665,7 @@ function renderKonto() {
     <div class="naglowek-sekcji"><h1>Import wyciągu</h1></div>
     <form class="karta-ustawien" data-forma="konto-importu">
       <h2>Którego konta dotyczy ten wyciąg?</h2>
-      <p>${esc(imp.bank)}: <b>${esc(p.nazwaRachunku || 'rachunek')}</b>${iban ? ` (…${esc(iban.slice(-4))})` : ''}, waluta ${esc(p.waluta)}, ${p.operacje.length} ${odmiana(p.operacje.length, 'operacja', 'operacje', 'operacji')}.</p>
+      <p>${esc(imp.bank)}: <b>${esc(p.nazwaRachunku || 'rachunek')}</b>${iban ? ` (…${esc(iban.slice(-4))})` : ''}, waluta ${esc(p.waluta)}, ${p.operacje.length} ${odmiana(p.operacje.length, 'operacja', 'operacje', 'operacji')}.${p.nierozliczone ? ` Pominięto ${p.nierozliczone} ${odmiana(p.nierozliczone, 'transakcję nierozliczoną', 'transakcje nierozliczone', 'transakcji nierozliczonych')} (blokady kartą – wejdą z następnym wyciągiem).` : ''}</p>
       <div class="chipy">${wWalucie.map(chip).join('')}</div>
       ${pozostale.length ? `<details class="wiecej"><summary>Konta w innych walutach</summary><div class="chipy">${pozostale.map(chip).join('')}</div></details>` : ''}
       <p class="podpowiedz">Zapamiętam numer rachunku przy wybranym koncie – następnym razem konto wybierze się samo.</p>
@@ -643,7 +686,7 @@ function renderPrzeglad() {
   $('#widok').innerHTML = `
   <section class="ekran import-ekran">
     <div class="naglowek-sekcji"><h1>Import wyciągu</h1><span class="okres-tytul">${esc(imp.konto)}</span>
-      ${imp.sekcje.length > 1 ? '<button type="button" class="przycisk-maly drugorzedny akcja-naglowka" data-akcja="do-sekcji">Inne waluty</button>' : ''}
+      ${imp.sekcje.length > 1 ? `<button type="button" class="przycisk-maly drugorzedny akcja-naglowka" data-akcja="do-sekcji">${imp.sekcje.some(x => x.etykieta) ? 'Inne rachunki' : 'Inne waluty'}</button>` : ''}
       <button type="button" class="przycisk-maly drugorzedny akcja-naglowka" data-akcja="anuluj-import">Inny plik</button></div>
     <div class="kafle-wskaznikow">
       <div class="wskaznik"><span class="etykieta-wsk">Plik</span><b>${p.operacje.length}</b><span class="zmiana">${esc(p.od ? `${dataKrotko(p.od)} – ${dataKrotko(p.do)} ${p.do.slice(0, 4)}` : imp.plikNazwa)}</span></div>
@@ -687,14 +730,16 @@ function renderSekcje() {
   <section class="ekran import-ekran">
     <div class="naglowek-sekcji"><h1>Import wyciągu</h1><span class="okres-tytul">${esc(imp.bank)}</span>
       <button type="button" class="przycisk-maly drugorzedny akcja-naglowka" data-akcja="anuluj-import">Inny plik</button></div>
-    <p class="uwagi-podsumowania">Plik „${esc(imp.plikNazwa)}” zawiera wyciągi w ${imp.sekcje.length} ${odmiana(imp.sekcje.length, 'walucie', 'walutach', 'walutach')}. Każdą walutę importujesz na osobne konto.</p>
+    <p class="uwagi-podsumowania">Plik „${esc(imp.plikNazwa)}” ${imp.sekcje.some(x => x.etykieta)
+      ? `zawiera operacje z ${imp.sekcje.length} rachunków. Każdy rachunek importujesz na jego konto w aplikacji.`
+      : `zawiera wyciągi w ${imp.sekcje.length} ${odmiana(imp.sekcje.length, 'walucie', 'walutach', 'walutach')}. Każdą walutę importujesz na osobne konto.`}</p>
     <ul class="lista-sekcji">${imp.sekcje.map((s, i) => {
       const k = kontoSekcji(s);
       const zrobione = imp.zrobione.has(i);
       const kontrola = s.kontrola ? `saldo ${kwotaTxt(s.kontrola.start ?? 0, s.waluta)} → ${kwotaTxt(s.kontrola.koniec ?? 0, s.waluta)}` : '';
       return `<li class="sekcja-wyciagu ${s.operacje.length ? '' : 'pusta'} ${zrobione ? 'zrobiona' : ''}">
-        <b class="waluta-sekcji">${esc(s.waluta)}</b>
-        <span class="opis-sekcji"><span>${s.operacje.length ? `${s.operacje.length} ${odmiana(s.operacje.length, 'operacja', 'operacje', 'operacji')}` : 'bez operacji'}${s.od ? ` · ${esc(dataKrotko(s.od))} – ${esc(dataKrotko(s.do))}` : ''}</span>
+        <b class="waluta-sekcji${s.etykieta ? ' nazwa-rachunku' : ''}">${esc(s.etykieta || s.waluta)}</b>
+        <span class="opis-sekcji"><span>${s.operacje.length ? `${s.operacje.length} ${odmiana(s.operacje.length, 'operacja', 'operacje', 'operacji')}` : 'bez operacji'}${s.od ? ` · ${esc(dataKrotko(s.od))} – ${esc(dataKrotko(s.do))}` : ''}${s.nierozliczone ? ` · pominięte nierozliczone: ${s.nierozliczone}` : ''}</span>
           <span class="podpowiedz">${[k ? `konto: <b>${esc(k.nazwa)}</b>` : (s.operacje.length ? 'konto do wybrania' : ''), kontrola ? esc(kontrola) : ''].filter(Boolean).join(' · ')}</span></span>
         ${s.operacje.length ? `<button type="button" class="przycisk-maly ${zrobione ? 'drugorzedny' : ''}" data-akcja="sekcja" data-v="${i}">${zrobione ? '✓ Zaimportowano – otwórz' : 'Importuj'}</button>` : ''}
       </li>`;
