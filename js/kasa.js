@@ -200,21 +200,58 @@ function renderLista() {
       <a class="przycisk${n.length || saldo ? '' : ' drugorzedny'}" href="#kasa/${encodeURIComponent(k.id)}">Rozlicz kasę</a>
     </li>`;
   };
-  const historia = aktywneLiczenia().sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.utworzono).localeCompare(String(a.utworzono))).slice(0, 40);
+
   $('#widok').innerHTML = `
   <section class="ekran rozliczenia-ekran kasa-ekran">
     <div class="naglowek-sekcji"><h1>Rozliczenia</h1></div>
     ${zakladkiRozliczen('kasa')}
     <p class="uwagi-podsumowania">Elsterską i Grażynkę liczysz raz w miesiącu, każde wydarzenie osobno. Sprzedaż ze Stoiska z wpisanym wydarzeniem rozlicza się w kasie wydarzenia, bez wydarzenia – w kasie magazynu.</p>
     <ul class="kasy">${kasy.map(karta).join('')}</ul>
-    <h2 class="podtytul-sekcji">Historia liczeń</h2>
-    <ul class="lista-rozl">${historia.map(l => `<li class="wiersz-rozl">
-      <span class="data-rozl">${esc(dataKrotko(dzien(l.data)))}</span>
-      <span class="opis-rozl"><b><a href="#kasa/l:${encodeURIComponent(l.id)}">${esc(l.nazwa_kasy || l.kasa)}</a></b>
-        <span>policzono ${esc(kwotaTxt(num(l.policzono)))}${num(l.roznica) ? ` · różnica ${esc(kwotaTxt(num(l.roznica)))}` : ''}${num(l.przekazano) ? ` · do Gotówki ${esc(kwotaTxt(num(l.przekazano)))}` : ''}</span></span>
-      <span class="kwoty-rozl"><b>${esc(kwotaTxt(num(l.sprzedaz)))}</b></span>
-    </li>`).join('') || '<li class="pusto">Jeszcze nie liczono kasy.</li>'}</ul>
+    ${htmlRejestru()}
   </section>`;
+}
+
+// ───────────── rejestr rozliczeń kasy (wszystkie liczenia, także cofnięte) ─────────────
+
+const rejestr = { kasa: '', rok: '', cofniete: false };
+/** Numer liczenia w roku: KL 3/2026 – według kolejności zapisu (wiersze się nie kasują, więc numer się nie zmienia). */
+function numeryLiczen() {
+  const m = new Map(), licz = new Map();
+  [...dane.liczeniaKasy].sort((a, b) => String(a.utworzono || a.data).localeCompare(String(b.utworzono || b.data))).forEach(l => {
+    const rok = dzien(l.data).slice(0, 4);
+    licz.set(rok, (licz.get(rok) || 0) + 1);
+    m.set(l.id, `KL ${licz.get(rok)}/${rok}`);
+  });
+  return m;
+}
+export const numerLiczenia = l => numeryLiczen().get(l.id) || '';
+
+function htmlRejestru() {
+  const nr = numeryLiczen();
+  const wszystkie = [...dane.liczeniaKasy].sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.utworzono).localeCompare(String(a.utworzono)));
+  const kasy = [...new Map(wszystkie.map(l => [l.kasa, l.nazwa_kasy || l.kasa])).entries()];
+  const lata = [...new Set(wszystkie.map(l => dzien(l.data).slice(0, 4)))].sort().reverse();
+  const lista_ = wszystkie.filter(l => (!rejestr.kasa || l.kasa === rejestr.kasa) && (!rejestr.rok || dzien(l.data).startsWith(rejestr.rok))
+    && (rejestr.cofniete || l.status !== 'anulowane'));
+  const akt = lista_.filter(l => l.status !== 'anulowane');
+  const suma = pole => zaokr(akt.reduce((x, l) => x + num(l[pole]), 0));
+  return `<h2 class="podtytul-sekcji">Rejestr rozliczeń kasy</h2>
+    <div class="filtry-rejestru">
+      <label class="pole"><span class="etykieta">Kasa</span><select name="rk-kasa"><option value="">Wszystkie kasy</option>${kasy.map(([id, n]) => `<option value="${esc(id)}" ${id === rejestr.kasa ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="pole"><span class="etykieta">Rok</span><select name="rk-rok"><option value="">Wszystkie lata</option>${lata.map(r => `<option ${r === rejestr.rok ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+    </div>
+    <label class="przelacznik"><input type="checkbox" name="rk-cofniete" ${rejestr.cofniete ? 'checked' : ''}> <span>pokaż cofnięte</span></label>
+    <dl class="podsumowanie podsumowanie-rejestru">
+      <div><dt>Sprzedaż gotówkowa</dt><dd>${esc(kwotaTxt(suma('sprzedaz')))}</dd></div>
+      <div><dt>Przekazano do Gotówki</dt><dd>${esc(kwotaTxt(suma('przekazano')))}</dd></div>
+      <div><dt>Różnice</dt><dd>${esc(kwotaTxt(suma('roznica')))}</dd></div>
+    </dl>
+    <ul class="lista-rozl rejestr-kasy">${lista_.map(l => `<li class="wiersz-rozl${l.status === 'anulowane' ? ' anulowane' : ''}">
+      <span class="data-rozl">${esc(dataKrotko(dzien(l.data)))}<small>${esc(nr.get(l.id) || '')}</small></span>
+      <span class="opis-rozl"><b><a href="#kasa/l:${encodeURIComponent(l.id)}">${esc(l.nazwa_kasy || l.kasa)}</a></b>
+        <span>policzono ${esc(kwotaTxt(num(l.policzono)))}${num(l.roznica) ? ` · różnica ${esc(kwotaTxt(num(l.roznica)))}` : ''} · do Gotówki ${esc(kwotaTxt(num(l.przekazano)))} · w kasie ${esc(kwotaTxt(num(l.zostawiono)))}${l.status === 'anulowane' ? ' · <b>cofnięte</b>' : l.status === 'różnica otwarta' ? ' · różnica otwarta' : ''}</span></span>
+      <span class="kwoty-rozl"><b>${esc(kwotaTxt(num(l.sprzedaz)))}</b></span>
+    </li>`).join('') || '<li class="pusto">Brak liczeń dla wybranych filtrów.</li>'}</ul>`;
 }
 
 // stan formularza liczenia
@@ -341,10 +378,21 @@ function renderSzczegoly(id) {
   let idT = [];
   try { idT = JSON.parse(l.transakcje || '[]'); } catch { /* brak */ }
   const tr = idT.map(i => dane.transakcje.find(t => t.id === i)).filter(Boolean);
+  const { ruchy, od } = ruchyOkresu(l);
+  const koszty = ruchy.filter(t => kierunek(t) !== 'wpływ');
+  const inne = ruchy.filter(t => kierunek(t) === 'wpływ');
+  const sumaR = l_ => zaokr(l_.reduce((x, t) => x + num(t.kwota), 0));
+  const gotowkaPryw = mozePrywatne() ? kontoGotowkiPrywatnej() : '';
+  const wierszRuchu = t => `<li><span class="kp-opis"><b><a href="#edytuj/${encodeURIComponent(t.id)}">${esc(t.kontrahent || t.opis || t.kategoria || t.zrodlo_przychodu || t.typ)}</a></b>
+      <small>${esc(dataKrotko(dzien(t.data_operacji)))} · ${esc([t.kategoria || t.zrodlo_przychodu, t.podkategoria, /^przeksięgowanie/.test(t.typ) ? 'przeksięgowanie' : ''].filter(Boolean).join(' · ') || t.typ)}</small></span>
+      <span class="kp-kwota">${kierunek(t) === 'wpływ' ? '+' : '−'}${esc(kwotaTxt(num(t.kwota)))}</span></li>`;
   $('#widok').innerHTML = `
   <section class="ekran rozliczenia-ekran kasa-ekran">
     <a class="wstecz" href="#kasa">Kasa</a>
-    <div class="naglowek-sekcji"><h1>${esc(l.nazwa_kasy || l.kasa)} – liczenie ${esc(dataKrotko(dzien(l.data)))}</h1>${l.status === 'anulowane' ? '<span class="znacznik">anulowane</span>' : ''}</div>
+    <div class="naglowek-sekcji"><h1>${esc(l.nazwa_kasy || l.kasa)} – liczenie ${esc(dataKrotko(dzien(l.data)))}</h1><span class="znacznik">${esc(numerLiczenia(l))}</span>${l.status === 'anulowane' ? '<span class="znacznik">anulowane</span>' : ''}</div>
+    ${l.status !== 'anulowane' && gotowkaPryw && num(l.zostawiono) > 0.004 ? `<div class="pasek-przekazania">
+      <span>W kasie zostało <b>${esc(kwotaTxt(num(l.zostawiono)))}</b></span>
+      <button type="button" data-akcja="przekaz" data-v="${esc(l.id)}">Przekaż do „${esc(gotowkaPryw)}”</button></div>` : ''}
     <dl class="kasa-rachunek">
       <div><dt>Saldo konta kasy przed</dt><dd>${esc(kwotaTxt(num(l.saldo_przed)))}</dd></div>
       <div><dt>Sprzedaż gotówkowa</dt><dd>${esc(kwotaTxt(num(l.sprzedaz)))}</dd></div>
@@ -356,10 +404,63 @@ function renderSzczegoly(id) {
     </dl>
     <h2>Pozycje (${klucze.length})</h2>
     <ul class="kasa-pozycje">${klucze.map(k => { const p = wszystkie.get(k); return `<li><span class="kp-opis"><b>${esc(p?.opis || k)}</b><small>${p ? esc(dataKrotko(p.data)) + ' · ' + esc(p.zrodlo) : ''}</small></span><span class="kp-kwota">${p ? esc(kwotaTxt(p.kwota)) : ''}</span></li>`; }).join('')}</ul>
+    <h2>Koszty zapłacone z kasy (${koszty.length})${koszty.length ? ` · ${esc(kwotaTxt(sumaR(koszty)))}` : ''}</h2>
+    ${koszty.length ? `<ul class="kasa-pozycje">${koszty.map(wierszRuchu).join('')}</ul>` : '<p class="pusto">Brak kosztów zapłaconych z tej kasy w tym okresie.</p>'}
+    ${inne.length ? `<details class="kasa-ruchy"><summary>Inne wpływy na konto kasy (${inne.length}) · ${esc(kwotaTxt(sumaR(inne)))}</summary><ul class="kasa-pozycje">${inne.map(wierszRuchu).join('')}</ul></details>` : ''}
+    <p class="podpowiedz">Okres: ${od ? `od liczenia ${esc(dataKrotko(od))}` : 'od początku konta kasy'} do ${esc(dataKrotko(dzien(l.data)))} – ruchy są już w „Saldo konta kasy przed”.</p>
     ${tr.length ? `<h2>Zaksięgowano</h2><ul class="kasa-pozycje">${tr.map(t => `<li><span class="kp-opis"><b><a href="#edytuj/${encodeURIComponent(t.id)}">${esc(t.opis || t.typ)}</a></b><small>${esc(t.konto)} · ${esc(t.typ)}${t.status === 'anulowana' ? ' · anulowana' : ''}</small></span><span class="kp-kwota">${esc(kwotaTxt(num(t.kwota)))}</span></li>`).join('')}</ul>` : ''}
     ${l.status !== 'anulowane' ? `<div class="przyciski"><button type="button" class="drugorzedny" data-akcja="cofnij-liczenie" data-v="${esc(l.id)}">Cofnij to liczenie</button></div>
       <p class="podpowiedz">Cofnięcie anuluje zaksięgowane wpisy, a pozycje wrócą do rozliczenia.</p>` : ''}
   </section>`;
+}
+
+/** Ruchy na koncie kasy między poprzednim liczeniem a tym (bez wpisów samych liczeń). */
+function ruchyOkresu(l) {
+  const poprz = aktywneLiczenia().filter(x => x.kasa === l.kasa && x.id !== l.id
+    && (String(x.data) < String(l.data) || (String(x.data) === String(l.data) && String(x.utworzono) < String(l.utworzono))))
+    .sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.utworzono).localeCompare(String(a.utworzono)))[0];
+  const od = poprz ? dzien(poprz.data) : '';
+  const zLiczen = new Set(dane.liczeniaKasy.flatMap(x => { try { return JSON.parse(x.transakcje || '[]'); } catch { return []; } }));
+  const ruchy = l.konto ? dane.transakcje.filter(t => t.konto === l.konto && t.status !== 'anulowana' && !zLiczen.has(t.id)
+    && dzien(t.data_operacji) <= dzien(l.data) && (!od || dzien(t.data_operacji) >= od))
+    .sort((a, b) => String(a.data_operacji).localeCompare(String(b.data_operacji))) : [];
+  return { ruchy, od };
+}
+
+/** Przekazanie gotówki, która została w kasie po liczeniu, do prywatnego konta „Gotówka” (przeksięgowanie). */
+async function przekazPoLiczeniu(id) {
+  const l = dane.liczeniaKasy.find(x => String(x.id) === id);
+  const gotowkaPryw = kontoGotowkiPrywatnej();
+  if (!l || !gotowkaPryw) return;
+  const zostalo = num(l.zostawiono);
+  const ok = okno(`Przekaż do „${gotowkaPryw}”`, `
+    <div class="rzad"><label class="pole"><span class="etykieta">Kwota</span><input name="pk-kwota" inputmode="decimal" value="${esc(liczbaNaTekst(zostalo))}" autocomplete="off"></label>
+      <label class="pole"><span class="etykieta">Data</span><input type="date" name="pk-data" value="${esc(dataLok())}"></label></div>
+    <p class="podpowiedz">Z konta ${esc(l.konto)} na ${esc(gotowkaPryw)} – przeksięgowanie. W kasie zostało ${esc(kwotaTxt(zostalo))}.</p>`,
+  [{ etykieta: 'Anuluj', wartosc: false, klasa: 'drugorzedny' }, { etykieta: 'Przekaż', wartosc: true, autofocus: true }]);
+  const dlg = $('#okno');
+  let kw = 0, data = dataLok();
+  dlg.querySelector('form').addEventListener('submit', () => {
+    kw = zaokr(liczba(dlg.querySelector('[name=pk-kwota]').value) || 0);
+    data = dlg.querySelector('[name=pk-data]').value || dataLok();
+  });
+  if (!(await ok)) return;
+  if (!(kw > 0) || kw > zostalo + 0.004) return toast(`Kwota musi być większa od zera i nie większa niż ${kwotaTxt(zostalo)}.`, 'blad', 5000);
+  const opis = `Przekazanie gotówki – ${l.nazwa_kasy || l.kasa}, liczenie ${dzien(l.data)}`;
+  const para = uuid();
+  const tr = [
+    wierszTransakcji({ typ: 'przeksięgowanie-wypływ', id_pary: para, konto: l.konto, kwota: kw, data_operacji: data, opis }),
+    wierszTransakcji({ typ: 'przeksięgowanie-wpływ', id_pary: para, konto: gotowkaPryw, kwota: kw, data_operacji: data, podmiot: 'Prywatne', opis }),
+  ];
+  let idT = [];
+  try { idT = JSON.parse(l.transakcje || '[]'); } catch { /* brak */ }
+  await sync.zapiszWiele([
+    { karta: 'TRANSAKCJE', wiersze: tr },
+    { karta: 'KASA_LICZENIA', wiersze: [{ ...l, przekazano: String(zaokr(num(l.przekazano) + kw)), zostawiono: String(zaokr(zostalo - kw)), transakcje: JSON.stringify([...idT, ...tr.map(t => t.id)]) }] },
+  ]);
+  await wczytajDane();
+  toast(`Przekazano ${kwotaTxt(kw)} do „${gotowkaPryw}”.`, 'ok');
+  bezSkoku(() => renderSzczegoly(id));
 }
 
 function render(arg) {
@@ -465,6 +566,7 @@ async function klik(e) {
   if (akcja === 'pozycja') { zbierz(); if (b.checked) f.odznaczone.delete(v); else f.odznaczone.add(v); odswiezRachunek(); return; }
   if (akcja === 'ksieguj-roznice') { f.ksiegujRoznice = b.checked; return; }
   if (akcja === 'cofnij-liczenie') { await cofnijLiczenie(v); }
+  if (akcja === 'przekaz') { await przekazPoLiczeniu(v); }
 }
 
 function wejscie(e) {
@@ -476,6 +578,14 @@ function wejscie(e) {
 }
 
 function zmiana(e) {
+  const n = e.target.name;
+  if (n === 'rk-kasa' || n === 'rk-rok' || n === 'rk-cofniete') {
+    if (n === 'rk-kasa') rejestr.kasa = e.target.value;
+    else if (n === 'rk-rok') rejestr.rok = e.target.value;
+    else rejestr.cofniete = e.target.checked;
+    bezSkoku(renderLista);
+    return;
+  }
   if (!f) return;
   if (e.target.name === 'data') {
     zbierz();

@@ -362,6 +362,8 @@ export function paragonyDlaImportu() {
       const w = { ...x, ...(o || { dni: 0, nazwa: false, dokladnie: Math.abs(kw - x.zostalo) < GROSZE }), nr: nr.has(x.klucz) };
       w.waga = waga(w);
       w.kategoria = kategoria(x);
+      const z = x.d.zamowienie ? dane.zamowienia.find(q => String(q.id) === String(x.d.dok_id)) : parDoZam.get(x.klucz);
+      w.zWydarzenia = Boolean(z && (z.wydarzenie || z.wydarzenie_id));
       return w;
     }).filter(Boolean).sort((a, b) => a.waga - b.waga || poDacie(b.d, a.d));
   };

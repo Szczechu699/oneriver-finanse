@@ -1115,3 +1115,13 @@ select, input, textarea { max-width: 100%; }
   .import-ekran .pasek-masowy button { min-height: 36px; }
   .decyzja select { width: 100%; }
 }
+.pasek-przekazania { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; margin: 0 0 14px; border-radius: var(--r); background: color-mix(in srgb, var(--rzeka) 10%, var(--papier)); border: 1px solid var(--linia); }
+.rejestr-kasy .anulowane { opacity: .55; }
+.rejestr-kasy .data-rozl small { display: block; font-size: 12px; color: var(--szary); }
+.czesci-importu { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.czesc-importu { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border: 1px dashed var(--linia); border-radius: 10px; }
+.kwota-czesci { display: inline-grid; min-width: 96px; }
+.kwota-czesci input { width: 110px; min-height: 38px; }
+.kwota-czesci small { font-size: 12px; color: var(--szary); }
+.kwota-czesci .minus { color: var(--wydatek); }
+.przyciski-podzialu { display: flex; flex-wrap: wrap; gap: 8px; }

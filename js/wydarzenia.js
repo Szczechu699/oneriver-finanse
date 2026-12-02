@@ -7,7 +7,7 @@
 import * as sync from './sync.js';
 import { $, $$, esc, zaokr, kwotaTxt, dataLok, dataKrotko, dodajDni, uuid, liczba, liczbaNaTekst, odmiana, toast, okno, bezSkoku } from './util.js';
 import { dane, wczytajDane, kwotaPLN, czyPrzeks, czyPrywatna } from './dane.js';
-import { kasaWydarzenia } from './kasa.js';
+import { kasaWydarzenia, paryZamowienParagonow } from './kasa.js';
 
 export const KATEGORIE_KOSZTOW_WYD = ['Lokal', 'Artyści', 'Technika', 'Promocja i marketing', 'Transport', 'Catering', 'Honoraria zespołu', 'Inne'];
 export const KATEGORIE_PRZYCHODOW_WYD = ['Bilety', 'Gastro', 'Sponsorzy', 'Inne'];
@@ -26,8 +26,20 @@ export const zamowieniaWydarzenia = b => dane.zamowienia.filter(z => z.status !=
 
 // ───────────────────────── obliczenia ─────────────────────────
 
+/** Wpływy rozliczone z zamówieniem Stoiska z tego wydarzenia (albo jego paragonem) – są już w „Sprzedaży na stoisku”. */
+function wplywyZeStoiska(b, zam) {
+  const { zamDoPar } = paryZamowienParagonow();
+  const klucze = new Set(zam.flatMap(z => { const d = zamDoPar.get(String(z.id)); return ['STOISKO|' + z.id, ...(d ? [`${d.podmiot}|${d.dok_id}`] : [])]; }));
+  return new Set(dane.rozliczenia.filter(r => r.status !== 'anulowane' && r.obiekt_typ === 'paragon' && klucze.has(r.obiekt_id)).map(r => r.transakcja_id));
+}
+
 export function stanWydarzenia(b) {
-  const tr = dane.transakcje.filter(t => t.budzet === b.id && t.status !== 'anulowana' && !czyPrzeks(t) && !czyPrywatna(t));
+  const zamW = zamowieniaWydarzenia(b);
+  const zeStoiska = wplywyZeStoiska(b, zamW);
+  const wszystkie = dane.transakcje.filter(t => t.budzet === b.id && t.status !== 'anulowana' && !czyPrzeks(t) && !czyPrywatna(t));
+  // wpływ za zamówienie ze stoiska liczy się raz – w sprzedaży na stoisku (bez dublowania, gdy ktoś przypisze go też do wydarzenia)
+  const pominiete = wszystkie.filter(t => t.typ === 'wpływ' && zeStoiska.has(t.id) && !t.pozycja_budzetu);
+  const tr = wszystkie.filter(t => !pominiete.includes(t));
   const znak = t => (t.typ === 'wpływ' || t.typ === 'spłata-otrzymana' ? 1 : -1);   // + przychód, − koszt
   const poz = pozycjeWydarzenia(b.id);
   const idPoz = new Set(poz.map(p => p.id));
@@ -57,7 +69,7 @@ export function stanWydarzenia(b) {
   const suma = (l, f) => zaokr(l.reduce((s, x) => s + f(x), 0));
   const bezKoszty = suma(bez.koszt, x => x.kwota), bezPrzych = suma(bez.przychód, x => x.kwota);
 
-  const zam = zamowieniaWydarzenia(b);
+  const zam = zamW;
   const stoisko = {
     liczba: zam.length, suma: suma(zam, z => num(z.suma_brutto)), gotowka: suma(zam, z => num(z.kw_gotowka)),
   };
@@ -82,6 +94,7 @@ export function stanWydarzenia(b) {
   const brakuje = biletyPoInnych !== null && sprzedane !== null ? Math.max(0, biletyPoInnych - sprzedane) : null;
   return {
     koszty, przychody, bez, bezKoszty, bezPrzych, stoisko, bezKursu,
+    pominieteStoisko: { liczba: pominiete.length, kwota: zaokr(pominiete.reduce((s_, t) => s_ + (kwotaPLN(t) || 0), 0)) },
     planKoszty, faktKoszty, doPokrycia, planPrzych, faktPrzych, faktBilety, inne,
     wynik: zaokr(faktPrzych - faktKoszty),
     prog: { cena, cenaNetto: zaokr(cenaNetto), dni, pojemnosc, prow, bilety, naDzien, biletyPoInnych, sprzedane, brakuje,
@@ -222,6 +235,7 @@ function render(id) {
         <div><dt>Do progu brakuje</dt><dd><b class="${p.brakuje ? 'minus-wyd' : 'plus'}">${p.brakuje ? `${p.brakuje} ${odmiana(p.brakuje, 'bilet', 'bilety', 'biletów')}` : 'próg osiągnięty'}</b></dd></div>` : ''}
       </dl>
     </div>
+    ${s.pominieteStoisko.liczba ? `<p class="podpowiedz">${s.pominieteStoisko.liczba} ${odmiana(s.pominieteStoisko.liczba, 'wpływ przypisany', 'wpływy przypisane', 'wpływów przypisanych')} do wydarzenia (${esc(zl(s.pominieteStoisko.kwota))}) to zapłata za zamówienia ze stoiska – liczę je tylko raz, w „Sprzedaży na stoisku”.</p>` : ''}
     ${s.bezKursu ? `<p class="podpowiedz">${s.bezKursu} ${odmiana(s.bezKursu, 'transakcja w walucie czeka', 'transakcje w walucie czekają', 'transakcji w walucie czeka')} na kurs NBP – jeszcze niewliczone.</p>` : ''}
     <datalist id="kat-koszt">${katK.map(k => `<option value="${esc(k)}">`).join('')}</datalist>
     <datalist id="kat-przych">${katP.map(k => `<option value="${esc(k)}">`).join('')}</datalist>

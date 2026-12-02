@@ -3,7 +3,7 @@
 // Każda operacja z wyciągu ma „odcisk” (konto, data, kwota, opis, kolejny numer takiej samej operacji),
 // więc ponowny import tego samego lub nakładającego się okresu niczego nie dubluje.
 
-import { $, $$, esc, zaokr, kwotaTxt, dataLok, dodajDni, roznicaDni, dataKrotko, dataSlownie, uuid, odmiana, toast, okno, bezSkoku } from './util.js';
+import { $, $$, esc, zaokr, kwotaTxt, dataLok, dodajDni, roznicaDni, dataKrotko, dataSlownie, uuid, odmiana, toast, okno, bezSkoku, liczba, liczbaNaTekst } from './util.js';
 import {
   dane, wczytajDane, konta, atrybuty, glowne, podrzedne, podmioty, podmiotKonta, czyWirtualne, kierunek, czyPrzeks, lista,
   statusDlaKonta, PRYWATNE,
@@ -643,6 +643,7 @@ function htmlDecyzji(w) {
   }
   // nowa
   const wolni = (w.kandydaci || []).filter(k => !zajete().has(k.j.id));
+  if (w.czesci) return htmlPodzialu(w);
   return `<div class="nowa-z-wyciagu">
     <select data-pole="typ" data-i="${i}" aria-label="Rodzaj">
       <option value="${w.op.kwota > 0 ? 'wpływ' : 'wydatek'}" ${w.typ !== 'przeks' ? 'selected' : ''}>${w.op.kwota > 0 ? 'Wpływ' : 'Wydatek'}</option>
@@ -655,6 +656,7 @@ function htmlDecyzji(w) {
          <select data-pole="podmiot" data-i="${i}" aria-label="Podmiot"><option value="">— podmiot —</option>${podmioty().map(p =>
           `<option ${p === w.podmiot ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>`}
     ${w.typ !== 'przeks' ? htmlParagonuIWydarzenia(w) : ''}
+    ${w.typ !== 'przeks' ? `<button type="button" class="przycisk-maly drugorzedny" data-akcja="podziel" data-i="${i}" title="np. naszyjnik + gastro w jednym przelewie">Podziel</button>` : ''}
     <button type="button" class="przycisk-maly drugorzedny" data-akcja="pomin" data-i="${i}">Pomiń</button>
     ${wolni.length ? `<select data-pole="inny" data-i="${i}" aria-label="Połącz z wpisem"><option value="">połącz z wpisem (${wolni.length})…</option>${wolni.map(k =>
       `<option value="${esc(k.j.id)}">${esc(opisJednostki(k.j))}</option>`).join('')}</select>` : ''}
@@ -663,23 +665,65 @@ function htmlDecyzji(w) {
   </div>`;
 }
 
-/** Paragony już wybrane w innych wierszach tego importu (kwota w zł). */
+// ───────────── podział operacji z wyciągu (np. 190 zł = naszyjnik 180 + gastro 10) ─────────────
+
+/** Kwoty części: pierwsza to reszta (cała kwota minus pozostałe części). */
+function kwotyCzesci(w) {
+  const inne = w.czesci.slice(1).map(c => zaokr(liczba(c.kwota) || 0));
+  return [zaokr(Math.abs(w.op.kwota) - inne.reduce((a, b) => a + b, 0)), ...inne];
+}
+const pustaCzesc = () => ({ kwota: '', kategoria: '', podkategoria: '', budzet: '', pozycja: '', paragon: '' });
+/** Operacja bez kategorii (w podziale – którakolwiek część). */
+const brakKategorii = w => w.stan === 'nowa' && w.typ !== 'przeks' && (w.czesci ? w.czesci.some(c => !c.kategoria) : !w.kategoria);
+
+function htmlPodzialu(w) {
+  const i = w.i;
+  const kw = kwotyCzesci(w);
+  const blad = kw.some(k => k <= 0.004);
+  return `<div class="nowa-z-wyciagu podzial-importu">
+    <select data-pole="typ" data-i="${i}" aria-label="Rodzaj"><option value="${w.op.kwota > 0 ? 'wpływ' : 'wydatek'}" selected>${w.op.kwota > 0 ? 'Wpływ' : 'Wydatek'} – podzielony</option></select>
+    <select data-pole="podmiot" data-i="${i}" aria-label="Podmiot"><option value="">— podmiot —</option>${podmioty().map(p => `<option ${p === w.podmiot ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+    <ol class="czesci-importu">${w.czesci.map((c, k) => `<li class="czesc-importu">
+      <span class="kwota-czesci">${k === 0
+        ? `<b class="${kw[0] <= 0.004 ? 'minus' : ''}">${esc(kwotaTxt(kw[0], w.op.waluta))}</b><small>reszta</small>`
+        : `<input data-pole="cz-kwota" data-i="${i}" data-c="${k}" inputmode="decimal" value="${esc(c.kwota)}" placeholder="kwota" aria-label="Kwota części ${k + 1}" autocomplete="off">`}</span>
+      <select data-pole="cz-kat" data-i="${i}" data-c="${k}" aria-label="Kategoria części ${k + 1}" class="${c.kategoria ? '' : 'brak'}">${opcjeKategorii({ typ: w.typ, kategoria: c.kategoria, podkategoria: c.podkategoria })}</select>
+      ${htmlParagonuIWydarzenia(w, c, k)}
+      ${k > 0 ? `<button type="button" class="przycisk-maly drugorzedny" data-akcja="cz-usun" data-i="${i}" data-c="${k}" aria-label="Usuń część ${k + 1}">✕</button>` : ''}
+    </li>`).join('')}</ol>
+    <span class="przyciski-podzialu">
+      <button type="button" class="przycisk-maly drugorzedny" data-akcja="cz-dodaj" data-i="${i}">＋ Część</button>
+      <button type="button" class="przycisk-maly drugorzedny" data-akcja="nie-dziel" data-i="${i}">Nie dziel</button>
+      <button type="button" class="przycisk-maly drugorzedny" data-akcja="pomin" data-i="${i}">Pomiń</button>
+    </span>
+    ${blad ? '<span class="podpowiedz uwaga">Części są większe niż cała kwota – popraw kwoty.</span>' : '<span class="podpowiedz">Każda część zapisze się jako osobna transakcja ze wspólnym podziałem (jedna operacja w banku).</span>'}
+  </div>`;
+}
+
+/** Paragony już wybrane w innych wierszach i częściach tego importu (kwota w zł). */
 function zajeteParagony(pomin) {
   const m = new Map();
-  imp.wiersze.forEach(x => { if (x !== pomin && x.stan === 'nowa' && x.typ === 'wpływ' && x.paragon) m.set(x.paragon, (m.get(x.paragon) || 0) + x.op.kwota); });
+  const dodaj = (klucz, kw) => m.set(klucz, (m.get(klucz) || 0) + kw);
+  imp.wiersze.forEach(x => {
+    if (x.stan !== 'nowa' || x.typ !== 'wpływ') return;
+    if (x.czesci) { const kw = kwotyCzesci(x); x.czesci.forEach((c, k) => { if (c !== pomin && c.paragon) dodaj(c.paragon, kw[k]); }); }
+    else if (x !== pomin && x.paragon) dodaj(x.paragon, x.op.kwota);
+  });
   return m;
 }
 
-function htmlParagonuIWydarzenia(w) {
+/** Listy „paragon…” i „wydarzenie…” dla operacji albo jednej części podziału (cel = wiersz albo część, k = numer części). */
+function htmlParagonuIWydarzenia(w, cel = w, k = '') {
   const i = w.i;
+  const dc = k === '' ? '' : ` data-c="${k}"`;
   let html = '';
   if (w.typ === 'wpływ' && w.paragony?.length) {
-    const zaj = zajeteParagony(w);
-    const lista_ = w.paragony.map(x => ({ ...x, wolne: zaokr(x.zostalo - (zaj.get(x.klucz) || 0)) })).filter(x => x.wolne > 0.004 || x.klucz === w.paragon);
+    const zaj = zajeteParagony(cel);
+    const lista_ = w.paragony.map(x => ({ ...x, wolne: zaokr(x.zostalo - (zaj.get(x.klucz) || 0)) })).filter(x => x.wolne > 0.004 || x.klucz === cel.paragon);
     const sug = lista_.filter(x => x.waga < 9), inne = lista_.filter(x => x.waga >= 9).slice(0, 60);
-    const opt = x => `<option value="${esc(x.klucz)}" ${x.klucz === w.paragon ? 'selected' : ''}>${x.nr ? '№ ' : x.dokladnie ? '= ' : ''}${esc(opisParagonuKrotko(x.d, x.wolne))}</option>`;
+    const opt = x => `<option value="${esc(x.klucz)}" ${x.klucz === cel.paragon ? 'selected' : ''}>${x.nr ? '№ ' : x.dokladnie ? '= ' : ''}${esc(opisParagonuKrotko(x.d, x.wolne))}</option>`;
     if (lista_.length) {
-      html += `<select data-pole="paragon" data-i="${i}" aria-label="Paragon" class="${w.paragon ? 'wybrany' : ''}">
+      html += `<select data-pole="paragon" data-i="${i}"${dc} aria-label="Paragon" class="${cel.paragon ? 'wybrany' : ''}">
         <option value="">${sug.length ? `paragon – ${sug.length} ${odmiana(sug.length, 'sugerowany', 'sugerowane', 'sugerowanych')}…` : 'paragon…'}</option>
         ${sug.length ? `<optgroup label="Sugerowane (numer w tytule, kwota, nazwisko)">${sug.map(opt).join('')}</optgroup>` : ''}
         ${inne.length ? `<optgroup label="Inne paragony sprzed wpływu (od najnowszych)">${inne.map(opt).join('')}</optgroup>` : ''}
@@ -688,11 +732,11 @@ function htmlParagonuIWydarzenia(w) {
   }
   const typP = w.typ === 'wpływ' ? 'przychód' : 'koszt';
   const wyd = wydarzeniaDnia(w.op.data, 60);
-  if (w.budzet && !wyd.some(b => b.id === w.budzet)) { const b = dane.budzety.find(x => x.id === w.budzet); if (b) wyd.push(b); }
+  if (cel.budzet && !wyd.some(b => b.id === cel.budzet)) { const b = dane.budzety.find(x => x.id === cel.budzet); if (b) wyd.push(b); }
   if (wyd.length) {
-    html += `<select data-pole="wyd" data-i="${i}" aria-label="Wydarzenie" class="${w.budzet ? 'wybrany' : ''}"><option value="">wydarzenie…</option>
-      ${wyd.map(b => `<optgroup label="${esc(b.nazwa)}"><option value="${esc(b.id)}||" ${w.budzet === b.id && !w.pozycja ? 'selected' : ''}>${esc(b.nazwa)} – bez pozycji</option>
-        ${pozycjeWydarzenia(b.id, typP).map(p => `<option value="${esc(b.id)}||${esc(p.id)}" ${w.budzet === b.id && w.pozycja === p.id ? 'selected' : ''}>${esc(etykietaPozycji(b, p))}</option>`).join('')}</optgroup>`).join('')}
+    html += `<select data-pole="wyd" data-i="${i}"${dc} aria-label="Wydarzenie" class="${cel.budzet ? 'wybrany' : ''}"><option value="">wydarzenie…</option>
+      ${wyd.map(b => `<optgroup label="${esc(b.nazwa)}"><option value="${esc(b.id)}||" ${cel.budzet === b.id && !cel.pozycja ? 'selected' : ''}>${esc(b.nazwa)} – bez pozycji</option>
+        ${pozycjeWydarzenia(b.id, typP).map(p => `<option value="${esc(b.id)}||${esc(p.id)}" ${cel.budzet === b.id && cel.pozycja === p.id ? 'selected' : ''}>${esc(etykietaPozycji(b, p))}</option>`).join('')}</optgroup>`).join('')}
     </select>`;
   }
   return html;
@@ -717,13 +761,13 @@ const FILTRY = [['wszystkie', 'Wszystkie'], ['propozycja', 'Do zatwierdzenia'], 
 
 function pasujeFiltr(w) {
   if (widok.filtr === 'wszystkie') return true;
-  if (widok.filtr === 'bez-kategorii') return w.stan === 'nowa' && w.typ !== 'przeks' && !w.kategoria;
+  if (widok.filtr === 'bez-kategorii') return brakKategorii(w);
   return w.stan === widok.filtr;
 }
 
 function liczniki() {
   const l = { propozycja: 0, nowa: 0, dopasowana: 0, pomin: 0, juz: 0, 'bez-kategorii': 0 };
-  imp.wiersze.forEach(w => { l[w.stan]++; if (w.stan === 'nowa' && w.typ !== 'przeks' && !w.kategoria) l['bez-kategorii']++; });
+  imp.wiersze.forEach(w => { l[w.stan]++; if (brakKategorii(w)) l['bez-kategorii']++; });
   return l;
 }
 
@@ -983,7 +1027,9 @@ async function zapiszImport(b) {
   const nowe = imp.wiersze.filter(w => w.stan === 'nowa');
   const bladPrzeks = nowe.find(w => w.typ === 'przeks' && !w.konto2);
   if (bladPrzeks) { toast(`Wybierz drugie konto dla przeksięgowania z ${dataKrotko(bladPrzeks.op.data)} (${kwotaTxt(Math.abs(bladPrzeks.op.kwota))}).`, 'blad', 6000); return; }
-  const bezKat = nowe.filter(w => w.typ !== 'przeks' && !w.kategoria).length;
+  const zlyPodzial = nowe.find(w => w.czesci && kwotyCzesci(w).some(k => k <= 0.004));
+  if (zlyPodzial) { toast(`Popraw kwoty części operacji z ${dataKrotko(zlyPodzial.op.data)} (${kwotaTxt(Math.abs(zlyPodzial.op.kwota))}) – każda musi być większa od zera.`, 'blad', 6000); return; }
+  const bezKat = nowe.filter(brakKategorii).length;
   if (bezKat) {
     const tak = await okno('Zapisać bez kategorii?', `<p>${bezKat} ${odmiana(bezKat, 'operacja nie ma', 'operacje nie mają', 'operacji nie ma')} kategorii. Możesz je skategoryzować później w Transakcjach.</p>`,
       [{ etykieta: 'Wróć i uzupełnij', wartosc: false, klasa: 'drugorzedny', autofocus: true }, { etykieta: 'Zapisz mimo to', wartosc: true }]);
@@ -1017,11 +1063,19 @@ async function zapiszImport(b) {
         wiersze.push(tu, tam);
       } else {
         const wplyw = w.typ === 'wpływ';
-        w.idTransakcji = uuid();
-        wiersze.push({
-          ...baza, ...wspolne(w), id: w.idTransakcji, typ: w.typ, id_pary: '', konto: imp.konto, budzet: w.budzet || '', pozycja_budzetu: w.budzet ? (w.pozycja || '') : '',
-          kategoria: wplyw ? '' : w.kategoria, podkategoria: wplyw ? '' : w.podkategoria, zrodlo_przychodu: wplyw ? w.kategoria : '',
-          kontrahent: w.kontrahent || '', podmiot: w.podmiot, opis: w.op.tytul && w.op.tytul !== w.kontrahent ? w.op.tytul.slice(0, 300) : '', status: 'potwierdzona',
+        const opis = w.op.tytul && w.op.tytul !== w.kontrahent ? w.op.tytul.slice(0, 300) : '';
+        // jedna transakcja albo – po podziale – po jednej na część, ze wspólnym podzial_id
+        const cele = w.czesci || [w];
+        const kwoty = w.czesci ? kwotyCzesci(w) : [kw];
+        const podzial = w.czesci ? uuid() : '';
+        cele.forEach((c, k) => {
+          c.idTransakcji = uuid();
+          wiersze.push({
+            ...baza, kwota: kwoty[k], ...kursPLN(w.op.waluta, kwoty[k]), ...wspolne(w), id: c.idTransakcji, podzial_id: podzial, typ: w.typ, id_pary: '', konto: imp.konto,
+            budzet: c.budzet || '', pozycja_budzetu: c.budzet ? (c.pozycja || '') : '',
+            kategoria: wplyw ? '' : c.kategoria, podkategoria: wplyw ? '' : c.podkategoria, zrodlo_przychodu: wplyw ? c.kategoria : '',
+            kontrahent: w.kontrahent || '', podmiot: w.podmiot, opis: w.czesci ? `${opis}${opis ? ' · ' : ''}część ${k + 1}/${cele.length}` : opis, status: 'potwierdzona',
+          });
         });
       }
     }
@@ -1030,10 +1084,13 @@ async function zapiszImport(b) {
   const rozliczenia = [];
   const uzyte = new Map();
   imp.wiersze.forEach(w => {
-    if (w.stan !== 'nowa' || w.typ !== 'wpływ' || !w.paragon || !w.idTransakcji) return;
-    const t = wiersze.find(x => x.id === w.idTransakcji);
-    const r = t && rozliczenieZImportu(t, w.paragon, Math.abs(w.op.kwota), uzyte.get(w.paragon) || 0);
-    if (r) { rozliczenia.push(r); uzyte.set(w.paragon, (uzyte.get(w.paragon) || 0) + r.kwota_pln); }
+    if (w.stan !== 'nowa' || w.typ !== 'wpływ') return;
+    (w.czesci || [w]).forEach(c => {
+      if (!c.paragon || !c.idTransakcji) return;
+      const t = wiersze.find(x => x.id === c.idTransakcji);
+      const r = t && rozliczenieZImportu(t, c.paragon, Number(t.kwota), uzyte.get(c.paragon) || 0);
+      if (r) { rozliczenia.push(r); uzyte.set(c.paragon, (uzyte.get(c.paragon) || 0) + r.kwota_pln); }
+    });
   });
   const pominieteTeraz = imp.wiersze.filter(w => w.stan === 'pomin' && !w.wczesniejPominieta).map(w => w.odcisk);
   const rekord = {
@@ -1147,6 +1204,19 @@ async function klik(e) {
       break;
     }
     case 'pomin': wiersz(i).stan = 'pomin'; widok.zaznaczone.delete(Number(i)); break;
+    case 'podziel': {
+      const w = wiersz(i);
+      w.czesci = [{ kwota: '', kategoria: w.kategoria, podkategoria: w.podkategoria, budzet: w.budzet || '', pozycja: w.pozycja || '', paragon: w.paragon || '' }, pustaCzesc()];
+      break;
+    }
+    case 'cz-dodaj': wiersz(i).czesci.push(pustaCzesc()); break;
+    case 'cz-usun': wiersz(i).czesci.splice(Number(b.dataset.c), 1); break;
+    case 'nie-dziel': {
+      const w = wiersz(i);
+      const c = w.czesci[0];
+      Object.assign(w, { kategoria: c.kategoria, podkategoria: c.podkategoria, budzet: c.budzet, pozycja: c.pozycja, paragon: c.paragon, czesci: null });
+      break;
+    }
     case 'przywroc': { const w = wiersz(i); w.stan = 'nowa'; w.wczesniejPominieta = false; break; }
     case 'm-pomin': widok.zaznaczone.forEach(n => { const w = wiersz(n); if (w.stan === 'nowa') w.stan = 'pomin'; }); widok.zaznaczone.clear(); break;
     case 'm-przywroc': widok.zaznaczone.forEach(n => { const w = wiersz(n); if (w.stan === 'pomin') { w.stan = 'nowa'; w.wczesniejPominieta = false; } }); widok.zaznaczone.clear(); break;
@@ -1169,10 +1239,11 @@ async function zmiana(e) {
   // „+ Nowa kategoria…” w liście kategorii – okno, potem nowa kategoria od razu wybrana
   if (el.value === '__nowa__' && el.dataset.pole) {
     const pole = el.dataset.pole;
-    const typ = pole === 'm-kategoria-wplyw' || (pole === 'kategoria' && wiersz(el.dataset.i).typ === 'wpływ') ? 'wpływ' : 'wydatek';
+    const typ = pole === 'm-kategoria-wplyw' || ((pole === 'kategoria' || pole === 'cz-kat') && wiersz(el.dataset.i).typ === 'wpływ') ? 'wpływ' : 'wydatek';
     const r = await nowaKategoria(typ);
     if (!r) { przerysuj(); return; }
     if (pole === 'kategoria') { const w = wiersz(el.dataset.i); w.kategoria = r.kategoria; w.podkategoria = r.podkategoria; w.podpowiedz = ''; }
+    else if (pole === 'cz-kat') { const c = wiersz(el.dataset.i).czesci[Number(el.dataset.c)]; c.kategoria = r.kategoria; c.podkategoria = r.podkategoria; }
     else {
       widok.zaznaczone.forEach(n => {
         const w = wiersz(n);
@@ -1192,7 +1263,7 @@ async function zmiana(e) {
       const w = wiersz(n);
       if (w.stan !== 'nowa') return;
       if (pole === 'm-podmiot') { w.podmiot = v; w.podmiotRecznie = true; }
-      else if ((pole === 'm-kategoria-wplyw') === (w.typ === 'wpływ') && w.typ !== 'przeks') {
+      else if ((pole === 'm-kategoria-wplyw') === (w.typ === 'wpływ') && w.typ !== 'przeks' && !w.czesci) {
         [w.kategoria, w.podkategoria] = v.split('||'); w.podpowiedz = '';
       }
     });
@@ -1211,12 +1282,26 @@ async function zmiana(e) {
   else if (pole === 'podmiot') { w.podmiot = el.value; w.podmiotRecznie = true; }
   else if (pole === 'konto2') w.konto2 = el.value;
   else if (pole === 'paragon') {
-    w.paragon = el.value; w.paragonAuto = false;
-    const x = w.paragon && w.paragony?.find(p => p.klucz === w.paragon);
-    if (x && x.kategoria && (!w.kategoria || w.podpowiedz)) Object.assign(w, { kategoria: x.kategoria, podkategoria: '', podpowiedz: 'paragon' });
-    if (x && w.wydAuto) Object.assign(w, { budzet: '', pozycja: '', wydAuto: '' });   // sprzedaż za paragon to nie bilet / gastro
+    const cel = el.dataset.c !== undefined ? w.czesci[Number(el.dataset.c)] : w;
+    cel.paragon = el.value; w.paragonAuto = false;
+    const x = cel.paragon && w.paragony?.find(p => p.klucz === cel.paragon);
+    if (x && x.kategoria && (!cel.kategoria || cel === w && w.podpowiedz)) { cel.kategoria = x.kategoria; cel.podkategoria = ''; if (cel === w) w.podpowiedz = 'paragon'; }
+    // sprzedaż za paragon to nie bilet / gastro; zamówienie ze stoiska wydarzenia liczy się w wydarzeniu przez Stoisko
+    if (x && (x.zWydarzenia || (cel === w && w.wydAuto)) && cel.budzet) {
+      Object.assign(cel, { budzet: '', pozycja: '' }); if (cel === w) w.wydAuto = '';
+      if (x.zWydarzenia) toast('To zamówienie ze stoiska na wydarzeniu – liczy się w wydarzeniu przez Stoisko, więc zdjąłem przypisanie do wydarzenia (bez dublowania).', '', 6000);
+    }
   }
-  else if (pole === 'wyd') { [w.budzet, w.pozycja = ''] = el.value.split('||'); w.wydAuto = ''; }
+  else if (pole === 'wyd') {
+    const cel = el.dataset.c !== undefined ? w.czesci[Number(el.dataset.c)] : w;
+    [cel.budzet, cel.pozycja = ''] = el.value.split('||'); w.wydAuto = '';
+  }
+  else if (pole === 'cz-kwota') {
+    const c = w.czesci[Number(el.dataset.c)];
+    const v = zaokr(liczba(el.value) || 0);
+    c.kwota = v > 0 ? liczbaNaTekst(v) : '';
+  }
+  else if (pole === 'cz-kat') { const c = w.czesci[Number(el.dataset.c)]; [c.kategoria, c.podkategoria = ''] = el.value.split('||'); }
   else if (pole === 'inny' && el.value) {
     if (w.stan === 'propozycja' || w.stan === 'dopasowana') { w.stan = 'propozycja'; }
     polacz(w, el.value);
