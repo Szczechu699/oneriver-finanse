@@ -150,9 +150,35 @@ let zakladka = 'do-odzyskania';
 
 const sumaWalut = mapa => Object.entries(mapa).filter(([, v]) => Math.abs(v) >= 0.005).map(([w, v]) => kwotaTxt(v, w)).join(' + ') || kwotaTxt(0);
 
+// Podzakładki osób: osoby z „Osoby do przelewów” i każda, z kim są co najmniej 2 pożyczki; reszta w „Inne”.
+let osobaWyb = '';
+const normOs = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+function osobyPozyczek(lista_) {
+  const nazwy = new Map(), ile = new Map();
+  dane.slownik.filter(x => x.lista === 'odbiorcy' && x.aktywna !== false && String(x.aktywna).toUpperCase() !== 'FALSE')
+    .forEach(x => { nazwy.set(normOs(x.nazwa), x.nazwa); ile.set(normOs(x.nazwa), 2); });
+  lista_.forEach(p => { const k = normOs(p.osoba); if (!k) return; if (!nazwy.has(k)) nazwy.set(k, String(p.osoba).trim()); ile.set(k, (ile.get(k) || 0) + 1); });
+  const znane = new Set([...ile.entries()].filter(([, n]) => n >= 2).map(([k]) => k));
+  return { znane, nazwy };
+}
+
 export function render(arg) {
   if (arg) return renderSzczegoly(arg);
-  const wszystkie = dane.pozyczki.filter(p => p.status !== 'anulowana');
+  const wszystkieOsob = dane.pozyczki.filter(p => p.status !== 'anulowana');
+  const { znane, nazwy } = osobyPozyczek(wszystkieOsob);
+  const kluczOsoby = p => (znane.has(normOs(p.osoba)) ? normOs(p.osoba) : 'inne');
+  if (osobaWyb && osobaWyb !== 'inne' && !znane.has(osobaWyb)) osobaWyb = '';
+  const saldoOsoby = k => {
+    const m = {};
+    wszystkieOsob.filter(p => p.status === 'aktywna' && kluczOsoby(p) === k).forEach(p => {
+      const w = p.waluta || 'PLN';
+      m[w] = zaokr((m[w] || 0) + (stronaPozyczki(p) === 'do-odzyskania' ? 1 : -1) * stanPozyczki(p).pozostalo);
+    });
+    return m;
+  };
+  const zakladkiOsob = [['', 'Wszyscy'], ...[...znane].sort((a, b) => nazwy.get(a).localeCompare(nazwy.get(b), 'pl')).map(k => [k, nazwy.get(k)]),
+    ...(wszystkieOsob.some(p => kluczOsoby(p) === 'inne') ? [['inne', 'Inne']] : [])];
+  const wszystkie = wszystkieOsob.filter(p => !osobaWyb || kluczOsoby(p) === osobaWyb);
   const stany = new Map(wszystkie.map(p => [p.id, stanPozyczki(p)]));
   const doOdzyskania = {}, doOddania = {};
   wszystkie.filter(p => p.status === 'aktywna').forEach(p => {
@@ -172,6 +198,11 @@ export function render(arg) {
       <h1>Pożyczki</h1>
       <a class="przycisk" href="#dodaj/pozyczka">Nowa pożyczka</a>
     </div>
+    ${zakladkiOsob.length > 2 ? `<div class="chipy osoby-pozyczek" role="tablist" aria-label="Osoba">${zakladkiOsob.map(([k, e]) => {
+      const s = k ? saldoOsoby(k) : null;
+      const txt = s ? Object.entries(s).filter(([, v]) => Math.abs(v) >= 0.005).map(([w, v]) => (v > 0 ? '+' : '−') + kwotaTxt(Math.abs(v), w)).join(' ') : '';
+      return `<button type="button" class="chip" role="tab" data-akcja="osoba-poz" data-v="${esc(k)}" aria-selected="${osobaWyb === k}" aria-pressed="${osobaWyb === k}">${esc(e)}${txt ? ` <small>${esc(txt)}</small>` : ''}</button>`;
+    }).join('')}</div>` : ''}
     <div class="podsumowanie dwa">
       <button type="button" class="kafel-sumy pozyczka-plus" data-akcja="zakladka" data-v="do-odzyskania" aria-pressed="${zakladka === 'do-odzyskania'}">
         <span>Do odzyskania</span><b>${esc(sumaWalut(doOdzyskania))}</b></button>
@@ -421,6 +452,7 @@ export async function klik(e) {
   if (!b) return;
   const { akcja, v } = b.dataset;
   if (akcja === 'zakladka') { zakladka = v; bezSkoku(() => render()); return; }
+  if (akcja === 'osoba-poz') { osobaWyb = v; bezSkoku(() => render()); return; }
   const id = decodeURIComponent(location.hash.split('/')[1] || '');
   const p = dane.pozyczki.find(x => x.id === id);
   if (!p) return;

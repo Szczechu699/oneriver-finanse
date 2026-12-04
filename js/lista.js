@@ -1,7 +1,7 @@
 // Ekran „Transakcje”: lista z kontem przy każdej transakcji, filtry, zaznaczanie kilku pozycji, suma i masowa edycja.
 
 import * as sync from './sync.js';
-import { $, $$, esc, zaokr, kwotaTxt, dataLok, dataSlownie, nazwaMiesiaca, odmiana, toast, okno, bezSkoku } from './util.js';
+import { $, $$, esc, zaokr, kwotaTxt, dataLok, dataSlownie, dataKrotko, nazwaMiesiaca, odmiana, toast, okno, bezSkoku } from './util.js';
 import {
   dane, wczytajDane, konta, kolorKonta, glowne, podrzedne, podmioty, ikona, kolorKategorii, czyPrzeks, czyPozyczkowa,
   czyZakupZaMnie, kierunek, kwotaPLN, czekaNaWysylke, grupy, zalaczniki, aktywneBudzety, aktywneCele, okresBudzetu,
@@ -15,7 +15,7 @@ const RODZAJE = [['wydatki', 'Wydatki'], ['wplywy', 'Wpływy'], ['przeksiegowani
 const STATUSY = [['oczekuje na wyciąg', 'Czeka na wyciąg'], ['potwierdzona', 'Potwierdzona'], ['bez wyciągu', 'Gotówka (bez wyciągu)'], ['bez ruchu na koncie', 'Bez ruchu na koncie']];
 
 export const filtry = {
-  zakres: 'miesiac', miesiac: dataLok().slice(0, 7), rok: dataLok().slice(0, 4),
+  zakres: 'miesiac', miesiac: dataLok().slice(0, 7), rok: dataLok().slice(0, 4), od: '', do: '',
   rodzaje: new Set(), konta: new Set(), kategorie: new Set(), podmioty: new Set(), statusy: new Set(),
   budzet: '', cel: '', zalaczniki: false, szukaj: '', anulowane: false,
 };
@@ -55,6 +55,7 @@ function wZakresie(t) {
   const d = String(t.data_operacji || '');
   if (filtry.zakres === 'miesiac') return d.startsWith(filtry.miesiac);
   if (filtry.zakres === 'rok') return d.startsWith(filtry.rok);
+  if (filtry.zakres === 'wlasny') return (!filtry.od || d >= filtry.od) && (!filtry.do || d <= filtry.do);
   return true;
 }
 
@@ -74,7 +75,7 @@ function pasuje(g) {
     if (b && !czesci.some(c => pasujeDoBudzetu(c, b))) return false;
   }
   const q = filtry.szukaj.trim().toLowerCase();
-  if (q && !czesci.some(c => [c.kontrahent, c.kategoria, c.podkategoria, c.zrodlo_przychodu, c.opis, c.tagi, c.nr_dokumentu, c.konto, String(c.kwota)]
+  if (q && !czesci.some(c => [c.kontrahent, c.osoba, c.kategoria, c.podkategoria, c.zrodlo_przychodu, c.opis, c.tagi, c.nr_dokumentu, c.konto, String(c.kwota)]
     .some(x => String(x || '').toLowerCase().includes(q)))) return false;
   return true;
 }
@@ -82,6 +83,7 @@ function pasuje(g) {
 function tytulOkresu() {
   if (filtry.zakres === 'miesiac') return nazwaMiesiaca(filtry.miesiac);
   if (filtry.zakres === 'rok') return `Rok ${filtry.rok}`;
+  if (filtry.zakres === 'wlasny') return `${filtry.od ? dataKrotko(filtry.od) : '…'} – ${filtry.do ? dataKrotko(filtry.do) : '…'}${(filtry.do || filtry.od) ? ' ' + String(filtry.do || filtry.od).slice(0, 4) : ''}`;
   return 'Wszystkie';
 }
 
@@ -140,12 +142,16 @@ export function render() {
   <section class="ekran lista ${zaznaczanie ? 'tryb-zaznaczania' : ''}">
     <div class="naglowek-listy">
       <div class="miesiac">
-        ${filtry.zakres !== 'wszystko' ? '<button type="button" data-akcja="okres" data-v="-1" aria-label="Poprzedni okres">‹</button>' : ''}
+        ${filtry.zakres === 'miesiac' || filtry.zakres === 'rok' ? '<button type="button" data-akcja="okres" data-v="-1" aria-label="Poprzedni okres">‹</button>' : ''}
         <h1>${esc(tytulOkresu())}</h1>
-        ${filtry.zakres !== 'wszystko' ? '<button type="button" data-akcja="okres" data-v="1" aria-label="Następny okres">›</button>' : ''}
-        <div class="przelacznik-zakresu chipy male">${[['miesiac', 'Miesiąc'], ['rok', 'Rok'], ['wszystko', 'Wszystko']].map(([z, e]) =>
+        ${filtry.zakres === 'miesiac' || filtry.zakres === 'rok' ? '<button type="button" data-akcja="okres" data-v="1" aria-label="Następny okres">›</button>' : ''}
+        <div class="przelacznik-zakresu chipy male">${[['miesiac', 'Miesiąc'], ['rok', 'Rok'], ['wlasny', 'Własny'], ['wszystko', 'Wszystko']].map(([z, e]) =>
           `<button type="button" class="chip" data-akcja="zakres" data-v="${z}" aria-pressed="${filtry.zakres === z}">${e}</button>`).join('')}</div>
       </div>
+      ${filtry.zakres === 'wlasny' ? `<div class="okres-wlasny">
+        <label class="pole"><span class="etykieta">Od</span><input type="date" name="f-od" value="${esc(filtry.od)}"></label>
+        <label class="pole"><span class="etykieta">Do</span><input type="date" name="f-do" value="${esc(filtry.do)}"></label>
+      </div>` : ''}
       <dl class="podsumowanie">
         <div class="plus"><dt>Wpływy</dt><dd>${esc(kwotaTxt(wplywy))}</dd></div>
         <div class="minus"><dt>Wydatki</dt><dd>${esc(kwotaTxt(wydatki))}</dd></div>
@@ -262,6 +268,7 @@ function wiersz(g) {
     klasa = typ === 'wpływ' ? 'plus' : 'minus';
     ik = ikona(kat(t), typ); tlo = kolorKategorii(kat(t), typ);
   }
+  if (t.osoba) etykiety.push(`<span class="etykieta-osoby">👤 ${esc(t.osoba)}</span>`);
   if (kluczPodmiotu(t)) etykiety.push(`<span class="etykieta-podmiotu ${czyPrywatna(t) ? 'prywatna' : ''}">${esc(t.podmiot)}</span>`);
   const budzet = t.budzet && dane.budzety.find(b => b.id === t.budzet);
   const celB = g.czesci.map(c => c.cel).find(Boolean);
@@ -288,7 +295,7 @@ function wiersz(g) {
       <span class="ikona" style="--tlo:${esc(tlo)}" aria-hidden="true">${esc(ik)}</span>
       <span class="srodek"><span class="tytul">${esc(tytul)}</span>
         <span class="etykiety">${etykiety.filter(Boolean).join('')}</span>
-        ${t.opis && g.rodzaj !== 'pozyczka' ? `<span class="opis"><i>${esc(t.opis)}</i></span>` : ''}
+        ${t.opis && t.opis !== tytul ? `<span class="opis">${esc(t.opis)}</span>` : ''}
         ${znaczniki ? `<span class="znaczniki">${znaczniki}</span>` : ''}</span>
       <span class="kwota-wiersza ${klasa}">${esc(kwota)}${druga ? `<small>${esc(druga)}</small>` : ''}</span>
     </a></li>`;
@@ -426,6 +433,7 @@ export async function klik(e) {
   } else if (akcja === 'zakres') {
     filtry.zakres = v;
     if (v === 'rok') filtry.rok = filtry.miesiac.slice(0, 4);
+    if (v === 'wlasny' && !filtry.od && !filtry.do) { filtry.od = filtry.miesiac + '-01'; filtry.do = dataLok(); }
   } else if (akcja === 'panel') panel = !panel;
   else if (akcja === 'zaznaczanie') { zaznaczanie = !zaznaczanie; zaznaczone.clear(); }
   else if (akcja === 'zaznacz-wszystkie') {
@@ -447,6 +455,8 @@ export function zmiana(e) {
   else if (el.name === 'f-cel') filtry.cel = el.value;
   else if (el.name === 'f-zalaczniki') filtry.zalaczniki = el.checked;
   else if (el.name === 'f-anulowane') filtry.anulowane = el.checked;
+  else if (el.name === 'f-od') filtry.od = el.value;
+  else if (el.name === 'f-do') filtry.do = el.value;
   else return;
   bezSkoku(render);
 }

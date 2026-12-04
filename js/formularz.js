@@ -41,7 +41,7 @@ function nowyFormularz(zostaw = {}) {
     konto_docelowe: '', kwota_do: '',
     kategoria: '', podkategoria: '', podzial: null, podzialId: null,
     kontrahent: '', podmiot: zostaw.podmiot ?? pam.podmiot ?? '',
-    tagi: '', data: zostaw.data || dzis,
+    tagi: '', osoba: '', data: zostaw.data || dzis,
     nr_dokumentu: '', dowod: '', opis: '', budzet: '', cel: '', pozycja_budzetu: '',
     zalaczniki: [],
     powtarzanie: 'miesiąc', co_ile: '1', data_koniec: '', subskrypcja: false,
@@ -61,7 +61,7 @@ function formularzZGrupy(g) {
   const t = g.glowna;
   const nf = nowyFormularz();
   const wspolne = {
-    tryb: 'edycja', data: t.data_operacji || dataLok(), tagi: t.tagi || '', nr_dokumentu: t.nr_dokumentu || '',
+    tryb: 'edycja', data: t.data_operacji || dataLok(), tagi: t.tagi || '', osoba: t.osoba || '', nr_dokumentu: t.nr_dokumentu || '',
     dowod: t.dowod || '', opis: t.opis || '', zalaczniki: zalaczniki(t.zalacznik),
   };
   if (g.rodzaj === 'przeksiegowanie' || g.rodzaj === 'wymiana') {
@@ -241,6 +241,16 @@ function odswiezHarmonogram() {
   el.innerHTML = `<p>${raty.length} ${odmiana(raty.length, 'rata', 'raty', 'rat')} ${rowne ? 'po ' + esc(kwotaTxt(raty[0].kwota, w)) : `po ${esc(kwotaTxt(raty[0].kwota, w))}, ostatnia ${esc(kwotaTxt(raty[raty.length - 1].kwota, w))}`}:</p>
     <ol>${raty.slice(0, 8).map(r => `<li><span>${esc(dataKrotko(r.data))}${r.data.slice(0, 4) !== dataLok().slice(0, 4) ? ' ' + r.data.slice(0, 4) : ''}</span><b>${esc(kwotaTxt(r.kwota, w))}</b></li>`).join('')}
     ${raty.length > 8 ? `<li class="wiecej-rat">i ${raty.length - 8} kolejnych, ostatnia ${esc(dataKrotko(raty[raty.length - 1].data))} ${raty[raty.length - 1].data.slice(0, 4)}</li>` : ''}</ol>`;
+}
+
+/** Osoby do pola „Osoba”: Osoby do przelewów, osoby z pożyczek i z wcześniejszych transakcji (najpierw najczęstsze). */
+function osobyTransakcji() {
+  const ile = new Map();
+  const dodaj = (n, w = 1) => { const k = String(n || '').trim(); if (k) ile.set(k, (ile.get(k) || 0) + w); };
+  dane.slownik.filter(x => x.lista === 'odbiorcy' && x.aktywna !== false && String(x.aktywna).toUpperCase() !== 'FALSE').forEach(x => dodaj(x.nazwa, 100));
+  dane.pozyczki.filter(p => p.status !== 'anulowana').forEach(p => dodaj(p.osoba, 5));
+  dane.transakcje.forEach(t => dodaj(t.osoba));
+  return [...ile.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 100);
 }
 
 function osoby() {
@@ -600,12 +610,19 @@ export function renderDodaj(trasa = null, id = null) {
         <input name="kwota_do" inputmode="decimal" autocomplete="off" value="${esc(f.kwota_do)}" placeholder="np. 230,45">
         ${wymiana ? '<span class="podpowiedz kurs-wymiany" aria-live="polite"></span>' : ''}
       </label>` : ''}` : `
+      <div class="tytul-i-osoba">
       <label class="pole pole-tytulu">
         <span class="etykieta">Tytuł lub kontrahent</span>
         <input name="kontrahent" autocomplete="off" value="${esc(f.kontrahent)}" placeholder="np. Allegro, InPost, ZUS">
         <span class="podpowiedzi-tytulu chipy male" aria-live="polite"></span>
         <span class="podpowiedz" aria-live="polite">${esc(f.podpowiedz)}</span>
       </label>
+      ${plan ? '' : `<label class="pole pole-osoby">
+        <span class="etykieta">Osoba</span>
+        <input name="osoba" list="lista-osob-tr" autocomplete="off" value="${esc(f.osoba || '')}" placeholder="kto (np. Olek)">
+        <datalist id="lista-osob-tr">${osobyTransakcji().map(o => `<option value="${esc(o)}">`).join('')}</datalist>
+      </label>`}
+      </div>
 
       <fieldset class="pole">
         <legend>${f.typ === 'wpływ' ? 'Źródło przychodu' : 'Kategoria'}</legend>
@@ -674,7 +691,7 @@ function brak(tytul, tekst, link, etykieta) {
 function zbierzPola() {
   const form = $('.kolumna-szczegolow');
   if (!form || !f) return;
-  ['data', 'kontrahent', 'opis', 'nr_dokumentu', 'tagi', 'kwota_do', 'co_ile', 'powtarzanie', 'data_koniec', 'pozycja_budzetu'].forEach(n => {
+  ['data', 'kontrahent', 'osoba', 'opis', 'nr_dokumentu', 'tagi', 'kwota_do', 'co_ile', 'powtarzanie', 'data_koniec', 'pozycja_budzetu'].forEach(n => {
     const el = form.elements[n];
     if (el) f[n] = el.value;
   });
@@ -1011,7 +1028,7 @@ export async function zapiszFormularz() {
   }
 
   const wspolne = {
-    data_operacji: f.data, tagi: normTagi(), nr_dokumentu: f.nr_dokumentu.trim(), opis: f.opis.trim(), zalacznik: tekstZalacznikow(),
+    data_operacji: f.data, tagi: normTagi(), osoba: String(f.osoba || '').trim(), nr_dokumentu: f.nr_dokumentu.trim(), opis: f.opis.trim(), zalacznik: tekstZalacznikow(),
     dowod: czyMiedzyKontami() ? '' : f.dowod,
   };
   const nowyStatus = (orig, konto = f.konto) => statusDlaKonta(konto, orig?.status);

@@ -115,7 +115,8 @@ export function wierszPlanu(p) {
       <span class="srodek"><span class="tytul">${esc(p.nazwa || kat || p.kontrahent)}</span>
         <span class="etykiety">${p.konto ? `<span class="etykieta-konta" style="--k:${esc(kolorKonta(p.konto))}">${esc(p.konto)}</span>` : ''}
           ${kat ? `<span class="etykieta-kategorii" style="--tlo:${esc(kolorKategorii(kat, wplyw ? 'wpływ' : 'wydatek'))}">${esc(kat)}</span>` : ''}
-          ${p.rodzaj === 'subskrypcja' ? '<span class="znacznik">subskrypcja</span>' : ''}</span></span>
+          ${p.rodzaj === 'subskrypcja' ? '<span class="znacznik">subskrypcja</span>' : ''}</span>
+        ${p.opis && p.opis !== (p.nazwa || kat || p.kontrahent) ? `<span class="opis">${esc(p.opis)}</span>` : ''}</span>
       <span class="kwota-wiersza ${rata ? klasa : (wplyw ? 'plus' : 'minus')}">${wplyw ? '+' : '−'}${esc(kwotaTxt(kwota, p.waluta))}
         <small>${esc(opisRytmu(p))}</small></span>
     </a>
@@ -165,10 +166,10 @@ function wierszRozliczonej(t) {
 // Pola wyboru do przelewu zbiorczego pokazujemy tylko na ekranie Planowane (nie w Subskrypcjach).
 let zbiorczo = false;
 const stan = {
-  okres: 'miesiac', zakladka: 'wszystko', szukaj: '', panel: false, zazn: new Set(),
+  okres: 'miesiac', do: '', zakladka: 'wszystko', szukaj: '', panel: false, zazn: new Set(),
   rodzaje: new Set(), konta: new Set(), kategorie: new Set(), podmioty: new Set(),
 };
-const OKRESY = [['miesiac', 'Do końca miesiąca'], ['30', '30 dni'], ['90', '3 miesiące'], ['365', '12 miesięcy'], ['wszystko', 'Wszystko']];
+const OKRESY = [['miesiac', 'Do końca miesiąca'], ['30', '30 dni'], ['90', '3 miesiące'], ['365', '12 miesięcy'], ['wlasny', 'Do dnia…'], ['wszystko', 'Wszystko']];
 const RODZAJE_PLANU = [['wydatki', 'Wydatki'], ['wplywy', 'Wpływy'], ['subskrypcje', 'Subskrypcje'], ['raty', 'Raty pożyczek'], ['cele', 'Odkładanie na cele']];
 
 function koniecOkresu() {
@@ -177,6 +178,7 @@ function koniecOkresu() {
   if (stan.okres === '30') return dodajDni(dzis, 30);
   if (stan.okres === '90') return przesunDate(dzis, 'miesiąc', 3);
   if (stan.okres === '365') return przesunDate(dzis, 'miesiąc', 12);
+  if (stan.okres === 'wlasny') return stan.do || dodajDni(dzis, 30);
   return '9999-12-31';
 }
 
@@ -271,6 +273,8 @@ export function renderPlanowane() {
     </div>
     <div class="chipy male okresy" role="group" aria-label="Okres">${OKRESY.map(([o, e]) =>
       `<button type="button" class="chip" data-akcja="okres" data-v="${o}" aria-pressed="${stan.okres === o}">${e}</button>`).join('')}</div>
+    ${stan.okres === 'wlasny' ? `<div class="okres-wlasny"><label class="pole"><span class="etykieta">Pokaż terminy do dnia</span>
+      <input type="date" name="p-do" value="${esc(koniec)}" min="${esc(dzis)}"></label></div>` : ''}
     <dl class="podsumowanie cztery">
       <div class="plus"><dt>Wpływy</dt><dd>${esc(kwotaTxt(wplywyRazem))}</dd></div>
       <div class="minus"><dt>Wydatki</dt><dd>${esc(kwotaTxt(wydatkiRazem))}</dd></div>
@@ -379,6 +383,7 @@ function wierszSubskrypcji(p) {
       <span class="srodek"><span class="tytul">${esc(p.nazwa || kat || p.kontrahent)}</span>
         <span class="etykiety">${p.konto ? `<span class="etykieta-konta" style="--k:${esc(kolorKonta(p.konto))}">${esc(p.konto)}</span>` : ''}
           ${p.podmiot ? `<span class="znacznik">${esc(p.podmiot)}</span>` : ''}</span>
+        ${p.opis ? `<span class="opis">${esc(p.opis)}</span>` : ''}
         <span class="stan-sub">${esc(stanTxt)}</span></span>
       <span class="kwota-wiersza minus">−${esc(kwotaTxt(Number(p.kwota) || 0, p.waluta))}<small>${esc(opisRytmu(p))}</small></span>
     </a>
@@ -518,6 +523,7 @@ export const ekranPlanowane = {
     bezSkoku(renderPlanowane);
   },
   zmiana: e => {
+    if (e.target.name === 'p-do') { stan.do = e.target.value; bezSkoku(renderPlanowane); return; }
     if (e.target.name !== 'zazn-plan') return;
     if (e.target.checked) stan.zazn.add(e.target.value); else stan.zazn.delete(e.target.value);
     bezSkoku(renderPlanowane);
