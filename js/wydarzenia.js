@@ -28,8 +28,10 @@ export const zamowieniaWydarzenia = b => dane.zamowienia.filter(z => z.status !=
 
 /** Wpływy rozliczone z zamówieniem Stoiska z tego wydarzenia (albo jego paragonem) – są już w „Sprzedaży na stoisku”. */
 function wplywyZeStoiska(b, zam) {
-  const { zamDoPar } = paryZamowienParagonow();
-  const klucze = new Set(zam.flatMap(z => { const d = zamDoPar.get(String(z.id)); return ['STOISKO|' + z.id, ...(d ? [`${d.podmiot}|${d.dok_id}`] : [])]; }));
+  const { zamDoPar, zamDoOfi } = paryZamowienParagonow();
+  // także część OFI zamówienia (STOISKO|<numer>/OFI albo paragon OFI) – klient płaci ją osobnym przelewem
+  const klucze = new Set(zam.flatMap(z => [zamDoPar.get(String(z.id)), zamDoOfi?.get(String(z.id))].filter(Boolean)
+    .map(d => `${d.podmiot}|${d.dok_id}`).concat('STOISKO|' + z.id, 'STOISKO|' + z.id + '/OFI')));
   return new Set(dane.rozliczenia.filter(r => r.status !== 'anulowane' && r.obiekt_typ === 'paragon' && klucze.has(r.obiekt_id)).map(r => r.transakcja_id));
 }
 

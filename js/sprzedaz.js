@@ -7,7 +7,7 @@ import * as sync from './sync.js';
 import { wersjaApi } from './api.js';
 import { przedzialy } from './podsumowanie.js';
 import { ikonaSvg } from './ikony.js';
-import { sprzedazBezParagonu, zostaloParagonu, bezgotowkowo } from './rozliczenia.js';
+import { sprzedazBezParagonu, sprzedazOfiRw, zostaloParagonu, bezgotowkowo } from './rozliczenia.js';
 import { kontekstKasy, gotowkaParagonu } from './kasa.js';
 
 const PODMIOTY_SGT = ['INCO', 'OFI'];
@@ -228,10 +228,14 @@ function renderRaport() {
   const bezPar = (a, b) => (stan.magazyny.size || stan.formy.size || stan.rozl.size ? [] : sprzedazBezParagonu(a, b)
     .filter(x => !stan.podmioty.size || stan.podmioty.has(x.t.podmiot)));
   const bez = bezPar(od, do_);
-  const sumaBez = zaokr(bez.reduce((a, x) => a + x.kwota, 0));
+  // część OFI zamówień ze Stoiska, która w Subiekcie jest na RW (uszkodzenie) – to też sprzedaż
+  const ofiRw = (a, b) => (stan.magazyny.size || stan.formy.size || stan.rozl.size || (stan.podmioty.size && !stan.podmioty.has('OFI')) ? [] : sprzedazOfiRw(a, b));
+  const rw = ofiRw(od, do_);
+  const sumaRw = zaokr(rw.reduce((a, x) => a + x.kwota, 0));
+  const sumaBez = zaokr(bez.reduce((a, x) => a + x.kwota, 0) + sumaRw);
   const sumaParagony = zaokr(dok.reduce((a, d) => a + num(d.brutto), 0));
   const suma = zaokr(sumaParagony + sumaBez);
-  const sumaPop = zaokr(dokPop.reduce((a, d) => a + num(d.brutto), 0) + bezPar(pop.od, pop.do).reduce((a, x) => a + x.kwota, 0));
+  const sumaPop = zaokr(dokPop.reduce((a, d) => a + num(d.brutto), 0) + bezPar(pop.od, pop.do).reduce((a, x) => a + x.kwota, 0) + ofiRw(pop.od, pop.do).reduce((a, x) => a + x.kwota, 0));
   const bezgotowkowe = zaokr(dok.reduce((a, d) => a + num(d.kw_karta) + num(d.kw_przelew) + num(d.kw_kredyt), 0));
   const nFiltrow = stan.podmioty.size + stan.magazyny.size + stan.formy.size + stan.rozl.size;
 
@@ -275,7 +279,7 @@ function renderRaport() {
     ${stan.panel ? panelFiltrow() : ''}
 
     <div class="kafle-wskaznikow">
-      <div class="wskaznik wyroznione"><span class="etykieta-wsk"><i class="znak seria-wplywy"></i>Sprzedaż brutto</span><b>${esc(kwotaTxt(suma))}</b><span class="zmiana">${sumaBez ? `paragony ${esc(kwotaTxt(sumaParagony))} + bez paragonu ${esc(kwotaTxt(sumaBez))} · ` : ''}${esc(zmiana(suma, sumaPop))}</span></div>
+      <div class="wskaznik wyroznione"><span class="etykieta-wsk"><i class="znak seria-wplywy"></i>Sprzedaż brutto</span><b>${esc(kwotaTxt(suma))}</b><span class="zmiana">${sumaBez ? `paragony ${esc(kwotaTxt(sumaParagony))} + bez paragonu ${esc(kwotaTxt(sumaBez))}${sumaRw ? ` (w tym OFI na RW ${esc(kwotaTxt(sumaRw))})` : ''} · ` : ''}${esc(zmiana(suma, sumaPop))}</span></div>
       <div class="wskaznik"><span class="etykieta-wsk">Paragony</span><b>${dok.length}</b><span class="zmiana">poprzednio ${dokPop.length}</span></div>
       <div class="wskaznik"><span class="etykieta-wsk">Średni paragon</span><b>${esc(kwotaTxt(dok.length ? zaokr(sumaParagony / dok.length) : 0))}</b><span class="zmiana">${poz.length} ${odmiana(poz.length, 'pozycja', 'pozycje', 'pozycji')}</span></div>
       <div class="wskaznik"><span class="etykieta-wsk">Karta, przelew, kredyt</span><b>${esc(kwotaTxt(bezgotowkowe))}</b><span class="zmiana">${(() => { const d = zaokr(dok.reduce((a, x) => a + rozliczenie(x).zostaloBez, 0)); return d > 0.1 ? `<a href="#rozliczenia">do rozliczenia z wpływami ${esc(kwotaTxt(d))}</a>` : 'rozliczone z wpływami'; })()}</span></div>
@@ -294,6 +298,9 @@ function renderRaport() {
       <article class="panel"><header><h2>Według magazynu</h2></header>${ranking(sumuj(dok, d => [[etykietaMagazynu(d), num(d.brutto)]]))}</article>
       ${bez.length ? `<article class="panel"><header><h2>Sprzedaż bez paragonu</h2><span class="podtytul">z wpływów oznaczonych w Rozliczeniach</span></header>${ranking(sumuj(bez, x => [[x.zrodlo || 'Sprzedaż bez paragonu', x.kwota]]))}
         <details class="tabela-wykresu"><summary>Pokaż wpływy (${bez.length})</summary><table class="tabela"><tbody>${bez.map(x => `<tr><td>${esc(dataKrotko(x.t.data_operacji))}</td><td><a href="#rozliczenie/${encodeURIComponent(x.t.id)}">${esc(x.t.kontrahent || '')}</a></td><td>${esc(x.t.podmiot || '')}</td><td class="liczba">${esc(kwotaTxt(x.kwota))}</td></tr>`).join('')}</tbody></table></details></article>` : ''}
+      ${rw.length ? `<article class="panel"><header><h2>OFI ze Stoiska (w Subiekcie RW)</h2><span class="podtytul">część OFI zamówień wysłana jako uszkodzenie</span></header>
+        <p><b>${esc(kwotaTxt(sumaRw))}</b> · ${rw.length} ${odmiana(rw.length, 'zamówienie', 'zamówienia', 'zamówień')}</p>
+        <details class="tabela-wykresu"><summary>Pokaż zamówienia</summary><table class="tabela"><tbody>${rw.map(x => `<tr><td>${esc(dataKrotko(x.data))}</td><td>${esc(x.z.id)}</td><td class="liczba">${esc(kwotaTxt(x.kwota))}</td></tr>`).join('')}</tbody></table></details></article>` : ''}
       <article class="panel"><header><h2>Według formy płatności</h2></header>${ranking(sumuj(dok, platnosci))}</article>
       ${stan.podmioty.size === 1 ? '' : `<article class="panel"><header><h2>Według podmiotu</h2></header>${ranking(sumuj(dok, d => [[d.podmiot, num(d.brutto)]]))}</article>`}
       <article class="panel"><header><h2>Według grupy towarów</h2></header>${ranking(sumuj(poz, p => [[p.grupa || 'Podstawowa', num(p.brutto)]]).slice(0, 10))}</article>

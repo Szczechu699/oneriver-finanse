@@ -71,6 +71,9 @@ const czySklepInternetowy = d => d.podmiot === 'OFI' || String(d.magazyn_symbol 
 /** Magazyn zamówienia zgadza się z magazynem paragonu (numery PA powtarzają się w różnych magazynach). */
 const zgodnyMagazyn = (z, p) => !String(z.magazyn || '').trim() || !p.magazyn_symbol || symbolMagazynu(z.magazyn) === String(p.magazyn_symbol).toUpperCase();
 
+/** Zamówienie z produktami INCO i OFI: paragon INCO ma tylko część INCO (suma_inco); część OFI idzie osobno (RW albo paragon OFI). */
+const czescInco = (z, p) => num(z.suma_ofi) > 0 && num(z.suma_inco) > 0 && Math.abs(num(p.brutto) - num(z.suma_inco)) < 0.011;
+
 /**
  * Para zamówienie Stoiska → paragon z Subiektu: po numerze paragonu wpisanym w zamówieniu,
  * a bez niego po dacie, kwocie i kliencie ze Stoiska (symbol „ST…” albo paragon bez kontrahenta).
@@ -93,11 +96,19 @@ export function paryZamowienParagonow() {
   zamowienia.forEach(z => {
     if (zamDoPar.has(String(z.id))) return;
     const d = paragony.find(p => !parDoZam.has(kluczP(p)) && dzien(p.data) === dzien(z.data) && zgodnyMagazyn(z, p)
-      && Math.abs(num(p.brutto) - num(z.suma_brutto)) < 0.011
+      && (Math.abs(num(p.brutto) - num(z.suma_brutto)) < 0.011 || czescInco(z, p))
       && (/^ST/i.test(String(p.kontrahent_id || p.kontrahent_symbol || '')) || !String(p.kontrahent_id || p.kontrahent_symbol || '').trim()));
     if (d) { zamDoPar.set(String(z.id), d); parDoZam.set(kluczP(d), z); }
   });
-  return { zamDoPar, parDoZam };
+  // 3) część OFI zamówienia wysłana do Subiektu jako paragon OFI (magazyn ONE): data + kwota części OFI + klient „ST…”
+  const zamDoOfi = new Map();
+  const ofi = dane.sprzedaz.filter(d => d.podmiot === 'OFI');
+  zamowienia.filter(z => z.epp_ofi === 'PA' && num(z.suma_ofi) > 0).forEach(z => {
+    const d = ofi.find(p => !parDoZam.has(kluczP(p)) && dzien(p.data) === dzien(z.data) && Math.abs(num(p.brutto) - num(z.suma_ofi)) < 0.011
+      && /^ST/i.test(String(p.kontrahent_id || p.kontrahent_symbol || '')));
+    if (d) { zamDoOfi.set(String(z.id), d); parDoZam.set(kluczP(d), z); }
+  });
+  return { zamDoPar, parDoZam, zamDoOfi };
 }
 
 // ───────────────────────── sprzedaż gotówkowa do rozliczenia ─────────────────────────

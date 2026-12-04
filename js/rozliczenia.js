@@ -119,11 +119,39 @@ function zgodnaNazwa(d, t) {
 
 // ───────────── zamówienia ze Stoiska bez paragonu (traktowane jak paragon „STOISKO|<numer>”) ─────────────
 export const PODMIOT_ZAMOWIEN = 'STOISKO';
-/** Zamówienia ze Stoiska, do których nie ma jeszcze paragonu z Subiektu – w formie paragonu do rozliczenia. */
+// Zamówienie z produktami INCO i OFI (suma_inco, suma_ofi ze Stoiska) rozlicza się w dwóch częściach – klient płaci
+// dwoma przelewami (INCO na mBank, OFI na konto firmowe). Część INCO: paragon INCO z Subiektu, a do jego wklejenia
+// „paragon” STOISKO|<numer>; część OFI: paragon OFI (gdy poszła do Subiektu jako paragon) albo STOISKO|<numer>/OFI
+// (gdy poszła jako RW – uszkodzenie – albo jeszcze jej nie ma w Subiekcie).
+export const SUFIKS_OFI = '/OFI';
+const mieszane = z => num(z.suma_ofi) > 0 && num(z.suma_inco) > 0;
+const paragonCzesci = (z, czesc) => {
+  const p = paragonZZamowienia(z);
+  const gotInco = Math.min(num(z.kw_gotowka), num(z.suma_inco));     // gotówka na miejscu – najpierw na część INCO
+  return czesc === 'OFI'
+    ? { ...p, dok_id: String(z.id) + SUFIKS_OFI, numer: `${z.id} (część OFI)`, brutto: num(z.suma_ofi), kw_gotowka: zaokr(num(z.kw_gotowka) - gotInco), czesc: 'OFI' }
+    : { ...p, numer: `${z.id} (część INCO)`, brutto: num(z.suma_inco), kw_gotowka: zaokr(gotInco), czesc: 'INCO' };
+};
+/** Obiekty do rozliczenia zamówienia: paragon(y) z Subiektu albo „paragony” ze Stoiska (całe zamówienie lub jego części). */
+export function obiektyZamowienia(z, pary = paryZamowienParagonow()) {
+  const d = pary.zamDoPar.get(String(z.id)), o = pary.zamDoOfi?.get(String(z.id));
+  if (!(num(z.suma_ofi) > 0)) return [d || paragonZZamowienia(z)];
+  if (!mieszane(z)) return [o || d || paragonZZamowienia(z)];                       // same produkty OFI
+  if (d && Math.abs(num(d.brutto) - num(z.suma_brutto)) < 0.011) return [d];       // jeden paragon na całość
+  return [d || paragonCzesci(z, 'INCO'), o || paragonCzesci(z, 'OFI')];
+}
+/**
+ * Zamówienia ze Stoiska (lub ich części), do których nie ma paragonu z Subiektu – w formie paragonu do rozliczenia.
+ */
 export function zamowieniaBezParagonu() {
-  const { zamDoPar } = paryZamowienParagonow();
-  return dane.zamowienia.filter(z => z.status !== 'anulowane' && z.status !== 'nowe' && !zamDoPar.has(String(z.id)) && num(z.suma_brutto) > 0)
-    .map(paragonZZamowienia);
+  const pary = paryZamowienParagonow();
+  return dane.zamowienia.filter(z => z.status !== 'anulowane' && z.status !== 'nowe' && num(z.suma_brutto) > 0)
+    .flatMap(z => obiektyZamowienia(z, pary).filter(o => o.zamowienie));
+}
+/** Sprzedaż części OFI zamówień ze Stoiska, które poszły do Subiektu jako RW (uszkodzenie) – do raportu sprzedaży. */
+export function sprzedazOfiRw(od, do_) {
+  return dane.zamowienia.filter(z => z.status !== 'anulowane' && z.status !== 'nowe' && z.epp_ofi === 'RW' && num(z.suma_ofi) > 0)
+    .map(z => ({ z, data: String(z.data || '').slice(0, 10), kwota: num(z.suma_ofi) })).filter(x => x.data >= od && x.data <= do_);
 }
 /** Zamówienie ze Stoiska w formie „paragonu” STOISKO|<numer>. */
 const paragonZZamowienia = z => ({
@@ -140,10 +168,15 @@ const znajdzParagon = klucz => paragonyIZamowienia().find(x => kluczParagonu(x) 
  * przechodzą na paragon. Zwraca liczbę przeniesionych wierszy.
  */
 export async function przeniesRozliczeniaZamowien() {
-  const { zamDoPar } = paryZamowienParagonow();
-  const doZmiany = aktywne().filter(r => r.obiekt_typ === 'paragon' && String(r.obiekt_id).startsWith(PODMIOT_ZAMOWIEN + '|'))
-    .map(r => { const d = zamDoPar.get(String(r.obiekt_id).slice(PODMIOT_ZAMOWIEN.length + 1)); return d && { ...r, obiekt_id: kluczParagonu(d), uwagi: `${d.numer} (${d.podmiot}) – zamówienie ${String(r.obiekt_id).slice(PODMIOT_ZAMOWIEN.length + 1)}` }; })
-    .filter(Boolean);
+  const pary = paryZamowienParagonow();
+  const doZmiany = [];
+  aktywne().filter(r => r.obiekt_typ === 'paragon' && String(r.obiekt_id).startsWith(PODMIOT_ZAMOWIEN + '|')).forEach(r => {
+    const reszta = String(r.obiekt_id).slice(PODMIOT_ZAMOWIEN.length + 1);
+    const ofi = reszta.endsWith(SUFIKS_OFI);
+    const id = ofi ? reszta.slice(0, -SUFIKS_OFI.length) : reszta;
+    const d = ofi ? pary.zamDoOfi.get(id) : pary.zamDoPar.get(id);
+    if (d) doZmiany.push({ ...r, obiekt_id: kluczParagonu(d), uwagi: `${d.numer} (${d.podmiot}) – zamówienie ${id}` });
+  });
   if (!doZmiany.length) return 0;
   await sync.zapisz('ROZLICZENIA', doZmiany);
   await wczytajDane();
@@ -187,7 +220,7 @@ export function zamowieniaWTytule(t) {
  * i „0007” z grudnia się nie mylą: różnią się kwotą, a gdy kwota jest ta sama – nic nie dzieje się samo.
  */
 const DNI_KROTKI = 45;
-function zamowienieKrotkimNumerem(t, zamDoPar, resztaW) {
+function zamowienieKrotkimNumerem(t, pary, resztaW) {
   const tytul = String(t.opis || '');
   let numery = [], mies = '';
   const pelne = [...tytul.matchAll(WZOR_NOWEGO)];   // „0007-1226” (bez kodu albo z kodem, którego nie ma)
@@ -203,10 +236,12 @@ function zamowienieKrotkimNumerem(t, zamDoPar, resztaW) {
     if (!w || !numery.includes(w.n) || (mies && w.mies !== mies) || z.status === 'anulowane') return false;
     const dni = roznicaDni(t.data_operacji, String(z.data || '').slice(0, 10));
     return dni >= 0 && dni <= DNI_KROTKI;
-  }).map(z => ({ z, d: zamDoPar.get(String(z.id)) || paragonZZamowienia(z) }))
-    .filter(({ d }) => num(d.brutto) > 0 && !gotowkowy(d) && zostaloParagonu(d) > 0.004);
-  const zgodne = kandydaci.filter(({ z, d }) => Math.abs(zostaloParagonu(d) - resztaW) < 0.01
-    || (t.waluta === 'EUR' && num(z.suma_eur) > 0 && Math.abs(num(t.kwota) - num(z.suma_eur)) < 0.01 && !rozliczonoParagonu(kluczParagonu(d))));
+  }).map(z => ({ z, obiekty: obiektyZamowienia(z, pary).filter(o => num(o.brutto) > 0 && !gotowkowy(o) && zostaloParagonu(o) > 0.004) }))
+    .filter(({ obiekty }) => obiekty.length);
+  // kwota równa temu, co zostało do zapłaty – całości albo jednej części (INCO / OFI na dwa konta)
+  const zgodne = kandydaci.filter(({ z, obiekty }) => obiekty.some(o => Math.abs(zostaloParagonu(o) - resztaW) < 0.01)
+    || (mieszane(z) && Math.abs(obiekty.reduce((a, o) => a + zostaloParagonu(o), 0) - resztaW) < 0.01)
+    || (t.waluta === 'EUR' && num(z.suma_eur) > 0 && Math.abs(num(t.kwota) - num(z.suma_eur)) < 0.01 && !obiekty.some(o => rozliczonoParagonu(kluczParagonu(o)))));
   return zgodne.length === 1 ? zgodne[0].z : null;
 }
 
@@ -217,26 +252,33 @@ function zamowienieKrotkimNumerem(t, zamDoPar, resztaW) {
  * Zwraca utworzone wiersze.
  */
 export async function rozliczPoNumerach() {
-  const { zamDoPar } = paryZamowienParagonow();
+  const pary = paryZamowienParagonow();
   const zostP = new Map(), wiersze = [];
   for (const t of otwarteWplywy()) {
     let resztaW = zostaloWplywu(t);
     let zam = zamowieniaWTytule(t), krotki = false;
-    if (!zam.length) { const z = zamowienieKrotkimNumerem(t, zamDoPar, resztaW); if (z) { zam = [z]; krotki = true; } }
+    if (!zam.length) { const z = zamowienieKrotkimNumerem(t, pary, resztaW); if (z) { zam = [z]; krotki = true; } }
     if (!zam.length) continue;
     for (const z of zam) {
-      const d = zamDoPar.get(String(z.id)) || paragonZZamowienia(z);
-      if (!(num(d.brutto) > 0) || gotowkowy(d)) continue;            // gotówkowe rozlicza kasa
       const id = `nr|${t.id}|${z.id}`;
       if (dane.rozliczenia.some(r => r.id === id)) continue;          // już było (także cofnięte ręcznie)
-      const k = kluczParagonu(d);
-      const resztaP = zostP.has(k) ? zostP.get(k) : zostaloParagonu(d);
-      const kwota = zaokr(Math.min(resztaW, resztaP));
-      if (kwota <= 0.004) continue;
-      wiersze.push({ ...zParagonem(t, d, kwota, 'numer zamówienia'), id,
-        uwagi: `${d.numer}${d.zamowienie ? ' (zamówienie)' : ` (${[d.podmiot, d.magazyn_symbol].filter(Boolean).join(' ')}) – zamówienie ${z.id}`} · ${krotki ? 'krótki numer w tytule, zgodna kwota' : 'numer w tytule przelewu'}` });
-      resztaW = zaokr(resztaW - kwota);
-      zostP.set(k, zaokr(resztaP - kwota));
+      // zamówienie INCO + OFI: najpierw ta część, której reszta równa się wpływowi (gotówkowe rozlicza kasa)
+      const obiekty = obiektyZamowienia(z, pary).filter(o => num(o.brutto) > 0 && !gotowkowy(o));
+      const zost = o => (zostP.has(kluczParagonu(o)) ? zostP.get(kluczParagonu(o)) : zostaloParagonu(o));
+      const kolejnosc = [...obiekty.filter(o => Math.abs(zost(o) - resztaW) < 0.01), ...obiekty.filter(o => Math.abs(zost(o) - resztaW) >= 0.01)];
+      for (const d of kolejnosc) {
+        const idR = obiekty.length > 1 ? `${id}|${d.czesc || d.podmiot}` : id;
+        if (dane.rozliczenia.some(r => r.id === idR)) continue;
+        const k = kluczParagonu(d);
+        const resztaP = zost(d);
+        const kwota = zaokr(Math.min(resztaW, resztaP));
+        if (kwota <= 0.004) continue;
+        wiersze.push({ ...zParagonem(t, d, kwota, 'numer zamówienia'), id: idR,
+          uwagi: `${d.numer}${d.zamowienie ? ' (zamówienie)' : ` (${[d.podmiot, d.magazyn_symbol].filter(Boolean).join(' ')}) – zamówienie ${z.id}`} · ${krotki ? 'krótki numer w tytule, zgodna kwota' : 'numer w tytule przelewu'}` });
+        resztaW = zaokr(resztaW - kwota);
+        zostP.set(k, zaokr(resztaP - kwota));
+        if (resztaW <= 0.004) break;
+      }
       if (resztaW <= 0.004) break;
     }
   }
@@ -332,9 +374,9 @@ function paryAutomatyczne() {
 export function kategoriaParagonu(d, parDoZam = null) {
   const lista_ = glowne('wpływ').map(k => k.nazwa);
   const jest = n => lista_.find(x => x.toLowerCase() === n.toLowerCase()) || '';
-  const z = d.zamowienie ? dane.zamowienia.find(x => String(x.id) === String(d.dok_id)) : (parDoZam || paryZamowienParagonow().parDoZam).get(kluczParagonu(d));
+  const z = d.zamowienie ? dane.zamowienia.find(x => String(x.id) === String(d.dok_id).replace(SUFIKS_OFI, '')) : (parDoZam || paryZamowienParagonow().parDoZam).get(kluczParagonu(d));
   if (z && (z.wydarzenie || z.wydarzenie_id)) return jest('Stoiska i kiermasze');
-  if (!d.zamowienie && (d.podmiot === 'OFI' || String(d.magazyn_symbol || '').toUpperCase() === 'ONE')) return jest('Sklep internetowy');
+  if (!d.zamowienie && !z && (d.podmiot === 'OFI' || String(d.magazyn_symbol || '').toUpperCase() === 'ONE')) return jest('Sklep internetowy');
   return jest('Zamówienia stacjonarne i wysyłka');
 }
 
@@ -347,14 +389,15 @@ export const opisParagonuKrotko = (d, zostalo) => `${d.numer}${d.zamowienie ? ' 
  * zgodna kwota, nazwisko; dalej pozostałe sprzed wpływu (najnowsze pierwsze).
  */
 export function paragonyDlaImportu() {
-  const { zamDoPar, parDoZam } = paryZamowienParagonow();
+  const pary = paryZamowienParagonow();
+  const { parDoZam } = pary;
   const lista_ = otwarteParagony().map(d => ({ d, klucz: kluczParagonu(d), zostalo: zostaloParagonu(d) }));
   const kat = new Map();
   const kategoria = x => { if (!kat.has(x.klucz)) kat.set(x.klucz, kategoriaParagonu(x.d, parDoZam)); return kat.get(x.klucz); };
   return t => {
     const kw = wplywPln(t);
     if (!(kw > 0)) return [];
-    const nr = new Set(zamowieniaWTytule(t).map(z => kluczParagonu(zamDoPar.get(String(z.id)) || paragonZZamowienia(z))));
+    const nr = new Set(zamowieniaWTytule(t).flatMap(z => obiektyZamowienia(z, pary).map(kluczParagonu)));
     const waga = x => (x.nr ? 0 : x.dokladnie && x.nazwa ? 1 : x.dokladnie ? 2 : x.nazwa ? 3 : 9);
     return lista_.map(x => {
       const o = ocena(t, x.d, kw, x.zostalo);
@@ -362,7 +405,7 @@ export function paragonyDlaImportu() {
       const w = { ...x, ...(o || { dni: 0, nazwa: false, dokladnie: Math.abs(kw - x.zostalo) < GROSZE }), nr: nr.has(x.klucz) };
       w.waga = waga(w);
       w.kategoria = kategoria(x);
-      const z = x.d.zamowienie ? dane.zamowienia.find(q => String(q.id) === String(x.d.dok_id)) : parDoZam.get(x.klucz);
+      const z = x.d.zamowienie ? dane.zamowienia.find(q => String(q.id) === String(x.d.dok_id).replace(SUFIKS_OFI, '')) : parDoZam.get(x.klucz);
       w.zWydarzenia = Boolean(z && (z.wydarzenie || z.wydarzenie_id));
       return w;
     }).filter(Boolean).sort((a, b) => a.waga - b.waga || poDacie(b.d, a.d));
