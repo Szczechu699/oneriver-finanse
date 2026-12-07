@@ -55,6 +55,19 @@ function nowyFormularz(zostaw = {}) {
 
 export function resetuj() { f = null; }
 
+/** „Popraw w formularzu” z ekranu „Dodaj głosowo”: formularz wypełniony rozpoznanymi danymi, po zapisie powrót do #glos. */
+export function porzucGlos() { if (f?.powrot === '#glos') f = null; }
+export function zGlosu(w) {
+  f = nowyFormularz();
+  Object.assign(f, {
+    typ: w.typ || 'wydatek', kwota: w.kwota > 0 ? liczbaNaTekst(w.kwota) : '', waluta: w.waluta || '',
+    konto: w.konto || f.konto, konto_docelowe: w.konto_docelowe || '',
+    kategoria: w.typ === 'przeksięgowanie' ? '' : w.kategoria || '', podkategoria: w.typ === 'przeksięgowanie' ? '' : w.podkategoria || '',
+    kontrahent: w.kontrahent || '', podmiot: w.podmiot || '', data: w.data || f.data, osoba: w.osoba || '', opis: w.opis || '',
+  });
+  f.powrot = '#glos';
+}
+
 // ── wczytanie do edycji ──
 
 function formularzZGrupy(g) {
@@ -555,7 +568,7 @@ export function renderDodaj(trasa = null, id = null) {
   const wydPowrotu = f.powrot ? dane.budzety.find(b => '#wydarzenie/' + encodeURIComponent(b.id) === f.powrot) : null;
   $('#widok').innerHTML = `
   <section class="ekran dodaj typ-${klasaTypu}">
-    ${f.powrot ? `<a class="wstecz powrot-formularza" href="${esc(f.powrot)}">${wydPowrotu ? `Wróć do wydarzenia „${esc(wydPowrotu.nazwa)}”` : 'Wróć'}</a>` : ''}
+    ${f.powrot ? `<a class="wstecz powrot-formularza" href="${esc(f.powrot)}">${wydPowrotu ? `Wróć do wydarzenia „${esc(wydPowrotu.nazwa)}”` : f.powrot === '#glos' ? 'Wróć do dyktowania' : 'Wróć'}</a>` : ''}
     <div class="kolumna-kwoty">
       <div class="panel-kwoty">
         <div class="typy" role="group" aria-label="Rodzaj transakcji">
@@ -581,6 +594,7 @@ export function renderDodaj(trasa = null, id = null) {
           <span>${f.planId ? 'Edytujesz pozycję planowaną' : 'Edytujesz transakcję'}${anulowana ? ' (anulowaną)' : ''}${potwierdzona ? '. Jest już potwierdzona wyciągiem' : ''}.</span>
           <a href="${f.planId ? (f.subskrypcja ? '#subskrypcje' : '#planowane') : '#lista'}">Wróć do listy</a></div>` : ''}
       ${htmlRozliczenia()}
+      ${f.tryb === 'nowy' && !f.powrot ? '<a class="przycisk-glos" href="#glos">🎤 Dodaj głosowo</a>' : ''}
 
       ${pozyczka ? htmlPozyczki() : `
       ${!miedzy && !f.podzial && (f.tryb === 'nowy' || f.planId) ? `
@@ -1100,6 +1114,7 @@ export async function zapiszFormularz() {
   if (f.powrot) {
     toast((f.tryb === 'edycja' ? 'Zapisano zmiany.' : `Zapisano ${kwotaTxt(kwota, waluta)}.`) + (offline ? ' Wyślę po powrocie internetu.' : ''), 'ok');
     const dokad = f.powrot;
+    if (dokad === '#glos') window.dispatchEvent(new Event('or-glos-zapisane'));
     f = null;
     location.hash = dokad;
   } else if (f.tryb === 'edycja') {

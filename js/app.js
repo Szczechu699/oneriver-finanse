@@ -23,6 +23,7 @@ import { ekran as ekranOsob } from './osoby.js';
 import { ekran as ekranRejestru } from './rejestr.js';
 import { ekran as ekranZgloszen, zapamietajEkran, trybZgloszenia } from './zgloszenia.js';
 import { podgladZalacznika } from './podglad.js';
+import { ekran as ekranGlosu } from './glos.js';
 
 // Pozycje menu: [trasa, etykieta, ikona, na telefonie w dolnym pasku?]
 const MENU = [
@@ -53,6 +54,7 @@ const TRASY = {
   kategorie: [ekranKategorie, 'dane'], kategoria: [ekranKategoria, 'dane'], tytuly: [ekranTytuly, 'dane'],
   ustawienia: [ekranUstawien, 'ustawienia'], dziennik: [ekranDziennika, 'dziennik'], import: [ekranImportu, 'import'], rozliczenia: [ekranRozliczen, 'rozliczenia'], rozliczenie: [ekranRozliczen, 'rozliczenia'], kasa: [ekranKasy, 'rozliczenia'],
   rejestr: [ekranRejestru, 'rozliczenia'], osoby: [ekranOsob, 'dane'], zgloszenia: [ekranZgloszen, 'zgloszenia'],
+  glos: [ekranGlosu, 'dodaj'],
 };
 
 let aktywny = null;
