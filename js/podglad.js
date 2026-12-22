@@ -22,10 +22,11 @@ export async function podgladZalacznika(linia) {
   }
   if (!src) { toast('Ten plik jeszcze się nie wysłał i nie ma go na tym urządzeniu.', 'blad', 5000); return; }
   const drive = /drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/.exec(src);
+  const folder = /drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/.exec(src);
   const obraz = mime.startsWith('image/') || (!drive && OBRAZ.test(src)) || (OBRAZ.test(z.nazwa) && lokalny);
   const tresc = obraz
     ? `<img class="podglad-obraz" src="${esc(src)}" alt="${esc(z.nazwa)}">`
-    : `<iframe class="podglad-ramka" src="${esc(drive ? `https://drive.google.com/file/d/${drive[1]}/preview` : src)}" title="${esc(z.nazwa)}" allow="fullscreen"></iframe>`;
+    : `<iframe class="podglad-ramka" src="${esc(drive ? `https://drive.google.com/file/d/${drive[1]}/preview` : folder ? `https://drive.google.com/embeddedfolderview?id=${folder[1]}#grid` : src)}" title="${esc(z.nazwa)}" allow="fullscreen"></iframe>`;
   const o = okno(z.nazwa, `<div class="podglad-pliku">${tresc}</div>
     <p><a href="${esc(src)}" target="_blank" rel="noopener">Otwórz w nowej karcie</a></p>`, [{ etykieta: 'Zamknij', wartosc: false }]);
   $('#okno').classList.add('okno-szerokie');

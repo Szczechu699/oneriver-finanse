@@ -24,6 +24,7 @@ import { ekran as ekranRejestru } from './rejestr.js';
 import { ekran as ekranZgloszen, zapamietajEkran, trybZgloszenia } from './zgloszenia.js';
 import { podgladZalacznika } from './podglad.js';
 import { ekran as ekranGlosu } from './glos.js';
+import { ekran as ekranZewnetrznych, doZatwierdzenia } from './zewnetrzne.js';
 
 // Pozycje menu: [trasa, etykieta, ikona, na telefonie w dolnym pasku?]
 const MENU = [
@@ -33,6 +34,7 @@ const MENU = [
   ['planowane', 'Planowane', 'planowane', true],
   ['import', 'Import wyciągu', 'import', false],
   ['rozliczenia', 'Rozliczenia', 'rozliczenia', false],
+  ['zewnetrzne', 'Do zatwierdzenia', 'import', false],
   ['sprzedaz', 'Sprzedaż', 'sprzedaz', false],
   ['subskrypcje', 'Subskrypcje', 'subskrypcje', false],
   ['pozyczki', 'Pożyczki', 'pozyczki', false],
@@ -55,6 +57,7 @@ const TRASY = {
   ustawienia: [ekranUstawien, 'ustawienia'], dziennik: [ekranDziennika, 'dziennik'], import: [ekranImportu, 'import'], rozliczenia: [ekranRozliczen, 'rozliczenia'], rozliczenie: [ekranRozliczen, 'rozliczenia'], kasa: [ekranKasy, 'rozliczenia'],
   rejestr: [ekranRejestru, 'rozliczenia'], osoby: [ekranOsob, 'dane'], zgloszenia: [ekranZgloszen, 'zgloszenia'],
   glos: [ekranGlosu, 'dodaj'],
+  zewnetrzne: [ekranZewnetrznych, 'zewnetrzne'],
 };
 
 let aktywny = null;
@@ -92,7 +95,7 @@ function render() {
   wiecej.toggleAttribute('data-aktywny', !wDolnym);
 
   const opoznione = poTerminie().length;
-  $$('.menu .licznik').forEach(z => { z.textContent = opoznione || ''; z.hidden = !opoznione; });
+  $$('.menu .licznik').forEach(z => { const n = z.dataset.l === 'zewnetrzne' ? doZatwierdzenia() : opoznione; z.textContent = n || ''; z.hidden = !n; });
 
   if (ekran === formularz.ekran) {
     if (widok === 'dodaj' && arg?.startsWith('odloz-')) ekran.render(['nowe-odlozenie', arg.slice(6)]);
@@ -111,7 +114,7 @@ function render() {
 
 function zbudujMenu() {
   $('.menu').innerHTML = MENU.map(([w, e, ik, dol]) => `
-    <a href="#${w}" data-widok="${w}" class="${dol ? 'w-dolnym' : ''}">${ikonaSvg(ik)}<span>${esc(e)}</span>${w === 'planowane' ? '<span class="licznik" hidden></span>' : ''}</a>`).join('')
+    <a href="#${w}" data-widok="${w}" class="${dol ? 'w-dolnym' : ''}">${ikonaSvg(ik)}<span>${esc(e)}</span>${w === 'planowane' || w === 'zewnetrzne' ? `<span class="licznik" data-l="${w}" hidden></span>` : ''}</a>`).join('')
     + `<button type="button" class="przycisk-wiecej">${ikonaSvg('wiecej')}<span>Więcej</span></button>`;
 }
 

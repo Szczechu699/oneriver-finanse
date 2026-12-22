@@ -93,6 +93,7 @@ function formularzZGrupy(g) {
     podzial: g.rodzaj === 'podzial' ? g.czesci.map(c => ({ kategoria: kat(c), podkategoria: c.podkategoria || '', kwota: liczbaNaTekst(c.kwota) })) : null,
     podzialId: t.podzial_id || null,
     kontrahent: t.kontrahent || '', podmiot: t.podmiot || '', budzet: t.budzet || '', cel: t.cel || '', pozycja_budzetu: t.pozycja_budzetu || '',
+    bezKonta: !t.konto,   // np. zakup gotówką z Manager Products – edycja nie podstawia konta
   };
 }
 
@@ -548,7 +549,7 @@ export function renderDodaj(trasa = null, id = null) {
   } else if (!f || f.tryb === 'edycja') {
     f = nowyFormularz();
   }
-  if (!f.konto && konta().length) f.konto = konta().find(k => !k.wirtualne)?.nazwa || konta()[0].nazwa;
+  if (!f.konto && !f.bezKonta && konta().length) f.konto = konta().find(k => !k.wirtualne)?.nazwa || konta()[0].nazwa;
   if (!f.podmiot && f.konto) f.podmiot = podmiotKonta(f.konto);
   if (czyMiedzyKontami() || f.podzial || czyPozyczka()) f.rodzajWpisu = f.planId ? f.rodzajWpisu : 'zwykła';
   podpowiedzi = [];
@@ -904,7 +905,7 @@ function blad(kwota) {
     if (p.zwrot === 'raty' && !p.pierwsza_rata) return 'Wybierz termin pierwszej raty.';
     return null;
   }
-  if (!f.konto) return 'Wybierz konto.';
+  if (!f.konto && !f.bezKonta) return 'Wybierz konto.';
   if (!f.data) return czyPlan() ? 'Wybierz termin.' : 'Wybierz datę operacji.';
   if (czyMiedzyKontami()) {
     if (!f.konto_docelowe) return 'Wybierz konto, na które idą pieniądze.';

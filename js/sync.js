@@ -23,7 +23,8 @@ export const KLUCZE = {
   USTAWIENIA: r => String(r.id),        // wspólne ustawienia ze Stoiskiem (lista wydarzeń: id „wydarzenie:…”)
   ROZLICZENIA_OSOB: r => String(r.id),  // rejestr rozliczeń z ludźmi (pożyczki, wypłaty): RZ-0001/2026
   ZGLOSZENIA: r => String(r.id),        // zgłoszenia problemów i pomysłów z aplikacji
-  GLOS_FRAZY: r => String(r.id),        // rejestr fraz z „Dodaj głosowo” (wspólny ze Stoiskiem, kolumna aplikacja)
+  GLOS_FRAZY: r => String(r.id),
+  WYDATKI_ZEWNETRZNE: r => String(r.id), // wydatki z innych aplikacji (Manager Products) do zatwierdzenia        // rejestr fraz z „Dodaj głosowo” (wspólny ze Stoiskiem, kolumna aplikacja)
 };
 let kartyPobierane = Object.keys(KLUCZE);
 
