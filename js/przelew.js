@@ -5,11 +5,13 @@
 // podzial_id – import wyciągu łączy je z jednym przelewem po sumie części.
 // Dane osób: „Osoby do przelewów” (osoby.js, Słownik „odbiorcy”). Sposób „Gotówka” – bez kodu QR i danych banku.
 // Każde rozliczenie dostaje numer RZ-0001/2026 i wiersz w karcie ROZLICZENIA_OSOB (rejestr rozliczeń, rejestr.js).
+// Sposób „Z pożyczki”: długi wobec osoby (np. Olek zapłacił za mnie) potrącone z pożyczki, którą ja jej dałem (zakładka
+// „Pożyczyłem”) – spłaty bez ruchu na koncie po obu stronach, pożyczka „Pożyczyłem” zmniejsza się o sumę.
 
 import qrcode from '../vendor/qrcode/qrcode.js';
 import * as sync from './sync.js';
 import { $, esc, zaokr, kwotaTxt, dataLok, dataKrotko, uuid, liczba, liczbaNaTekst, odmiana, toast, okno } from './util.js';
-import { dane, wczytajDane, konta, nastepnyTermin, statusDlaKonta, kierunekPlanu } from './dane.js';
+import { dane, wczytajDane, konta, nastepnyTermin, statusDlaKonta, kierunekPlanu, stanPozyczki } from './dane.js';
 import { dodajSplate, doZaplatyRaty } from './pozyczki.js';
 import { cyfryRachunku, ladnyRachunek, poprawnyRachunek, osobyDoPrzelewow, atrybutyOsoby, znajdzOsobe, zapiszOsobe } from './osoby.js';
 
@@ -89,7 +91,8 @@ function obrazek(qr, d) {
 
 // ── okno rozliczenia ──
 
-const kontaWyboru = () => konta().filter(k => !k.wirtualne);
+const kontaWyboru = () => konta(false, true).filter(k => !k.wirtualne);   // z prywatnymi: wybór bez pokazywania stanu
+const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const kontoGotowki = () => (kontaWyboru().find(k => k.typKonta === 'gotowka' && /^got[oó]wka$/i.test(k.nazwa))
   || kontaWyboru().find(k => k.typKonta === 'gotowka'))?.nazwa || '';
 
@@ -112,6 +115,11 @@ export async function przelewZbiorczy(pozycje) {
   const wybranaNazwa = osoba0?.nazwa || nazwyOsob[0] || '';
   const a0 = atrybutyOsoby(osoba0);
   const sposob0 = osoba0 && !a0.iban ? 'gotowka' : 'przelew';
+  // potrącenie: same spłaty pożyczek jednej osoby i jej aktywna pożyczka ode mnie (PLN)
+  const tylkoPozyczki = lista_.every(x => x.p.rodzaj === 'rata' && dane.pozyczki.some(z => z.id === x.p.pozyczka_id));
+  const doPotracenia = tylkoPozyczki && nazwyOsob.length === 1 ? dane.pozyczki
+    .filter(z => z.rodzaj === 'udzielona' && z.status === 'aktywna' && (z.waluta || 'PLN') === 'PLN' && norm(z.osoba) === norm(nazwyOsob[0]))
+    .map(z => ({ z, zostalo: stanPozyczki(z).pozostalo })).filter(x => x.zostalo > 0) : [];
 
   const okienko = okno(`Rozliczenie ${kwotaTxt(suma)}`, `
     <ul class="lista-zbiorcza">${lista_.map(x => `<li><span>${esc(x.nazwa)}${x.p.kontrahent ? ` <small>${esc(x.p.kontrahent)}</small>` : ''}</span><b>${esc(kwotaTxt(x.kwota))}</b></li>`).join('')}
@@ -119,7 +127,11 @@ export async function przelewZbiorczy(pozycje) {
     ${nazwyOsob.length > 1 ? `<p class="komunikat blad">Pozycje mają różne osoby (${esc(nazwyOsob.join(', '))}) – sprawdź, czy to na pewno jedno rozliczenie.</p>` : ''}
     <fieldset class="pole"><legend>Sposób</legend><div class="chipy">
       <button type="button" class="chip" data-sposob="przelew" aria-pressed="${sposob0 === 'przelew'}">Przelew (kod QR)</button>
-      <button type="button" class="chip" data-sposob="gotowka" aria-pressed="${sposob0 === 'gotowka'}">Gotówka</button></div></fieldset>
+      <button type="button" class="chip" data-sposob="gotowka" aria-pressed="${sposob0 === 'gotowka'}">Gotówka</button>
+      ${doPotracenia.length ? '<button type="button" class="chip" data-sposob="potracenie" aria-pressed="false">Z pożyczki (Pożyczyłem)</button>' : ''}</div></fieldset>
+    <label class="pole" data-tylko-potracenie hidden><span class="etykieta">Potrącić z pożyczki dla: ${esc(nazwyOsob[0] || '')}</span>
+      <select name="z-pozyczka">${doPotracenia.map(x => `<option value="${esc(x.z.id)}">${esc(dataKrotko(x.z.data))}${x.z.opis ? ' – ' + esc(x.z.opis) : ''} · zostało ${esc(kwotaTxt(x.zostalo))}</option>`).join('')}</select>
+      <span class="podpowiedz">Bez przelewu: długi zostaną spłacone, a ta pożyczka zmniejszy się o ${esc(kwotaTxt(suma))}.</span></label>
     <label class="pole"><span class="etykieta">Osoba</span>
       <select name="z-osoba-wybor">
         ${osoby.map(o => `<option value="${esc(o.nazwa)}" ${o.nazwa === wybranaNazwa ? 'selected' : ''}>${esc(o.nazwa)}</option>`).join('')}
@@ -140,7 +152,7 @@ export async function przelewZbiorczy(pozycje) {
     <label class="pole"><span class="etykieta">Za co (opcjonalnie)</span><input name="z-opis" value="" maxlength="120" autocomplete="off" placeholder="np. wypłata za listopad + zwrot za paliwo">
       <span class="podpowiedz">Numer rozliczenia: <b>${esc(numer)}</b> – dopisze się do każdej transakcji i trafi do rejestru rozliczeń.</span></label>
     <div class="rzad">
-      <label class="pole"><span class="etykieta">Z konta</span><select name="z-konto">${kontaWyboru().map(k => `<option data-typ="${esc(k.typKonta)}" ${k.nazwa === (sposob0 === 'gotowka' ? kontoGotowki() : kontoBanku) ? 'selected' : ''}>${esc(k.nazwa)}</option>`).join('')}</select></label>
+      <label class="pole" data-konto><span class="etykieta">Z konta</span><select name="z-konto">${kontaWyboru().map(k => `<option data-typ="${esc(k.typKonta)}" ${k.nazwa === (sposob0 === 'gotowka' ? kontoGotowki() : kontoBanku) ? 'selected' : ''}>${esc(k.nazwa)}</option>`).join('')}</select></label>
       <label class="pole"><span class="etykieta">Data</span><input name="z-data" type="date" value="${dzien}"></label>
     </div>
     <p class="komunikat blad" data-z-blad hidden></p>`,
@@ -164,9 +176,11 @@ export async function przelewZbiorczy(pozycje) {
   const ustawSposob = s => {
     sposob = s;
     dlg.querySelectorAll('[data-sposob]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sposob === s)));
-    dlg.querySelector('[data-tylko-przelew]').hidden = s === 'gotowka';
-    przyciskOk.textContent = s === 'gotowka' ? 'Zapisz rozliczenie' : 'Pokaż kod QR';
-    const k = s === 'gotowka' ? kontoGotowki() : kontoBanku;
+    dlg.querySelector('[data-tylko-przelew]').hidden = s !== 'przelew';
+    dlg.querySelector('[data-tylko-potracenie]').hidden = s !== 'potracenie';
+    dlg.querySelector('[data-konto]').hidden = s === 'potracenie';
+    przyciskOk.textContent = s === 'przelew' ? 'Pokaż kod QR' : 'Zapisz rozliczenie';
+    const k = s === 'gotowka' ? kontoGotowki() : s === 'przelew' ? kontoBanku : '';
     if (k) pole('z-konto').value = k;
   };
   pokazDaneOsoby();
@@ -188,11 +202,17 @@ export async function przelewZbiorczy(pozycje) {
     return {
       numer, sposob, osoba, nazwaPrzelewu: pole('z-nazwa').value.trim() || osoba, rachunek: pole('z-rachunek').value,
       tytul: pole('z-tytul').value.trim() || tytulDomyslny, opis: pole('z-opis').value.trim(),
-      konto: pole('z-konto').value, data: pole('z-data').value || dzien, suma, pozycje: lista_,
+      konto: sposob === 'potracenie' ? '' : pole('z-konto').value, data: pole('z-data').value || dzien, suma, pozycje: lista_,
+      pozyczkaZ: sposob === 'potracenie' ? pole('z-pozyczka').value : '',
     };
   };
   const sprawdz = d => {
     if (!d.osoba) return 'Wybierz albo wpisz osobę.';
+    if (d.sposob === 'potracenie') {
+      const x = doPotracenia.find(y => y.z.id === d.pozyczkaZ);
+      if (!x) return 'Wybierz pożyczkę do potrącenia.';
+      return d.suma > x.zostalo + 0.005 ? `Z tej pożyczki zostało ${kwotaTxt(x.zostalo)} – zaznacz mniej pozycji albo rozlicz przelewem lub gotówką.` : '';
+    }
     if (!d.konto) return 'Wybierz konto.';
     if (d.sposob === 'przelew') {
       if (!poprawnyRachunek(d.rachunek)) return 'Numer rachunku jest niepoprawny (26 cyfr, suma kontrolna się nie zgadza).';
@@ -224,9 +244,9 @@ export async function przelewZbiorczy(pozycje) {
     zapiszOsobe({ nazwa: d.osoba, nazwa_przelewu: d.osoba }).catch(() => {});
   }
 
-  if (d.sposob === 'gotowka') {
+  if (d.sposob !== 'przelew') {
     await zapiszRozliczenie(d);
-    toast(`Zapisano rozliczenie gotówkowe ${d.numer}: ${kwotaTxt(suma)}.`, 'ok', 6000);
+    toast(`Zapisano rozliczenie ${d.sposob === 'gotowka' ? 'gotówkowe' : 'z pożyczki'} ${d.numer}: ${kwotaTxt(suma)}.`, 'ok', 6000);
     return true;
   }
 
@@ -296,9 +316,14 @@ async function zapiszRozliczenie(d) {
     const t = await dodajSplate(poz, { kwota, data: d.data, konto: d.konto, rata: p, podzial_id: podzial, opis: dopisek });
     wpisy.push({ planowana_id: p.id, nazwa, kwota, transakcja_id: t.id, pozyczka_id: poz.id, rodzaj: 'rata' });
   }
+  const zPozyczki = d.sposob === 'potracenie' && dane.pozyczki.find(x => x.id === d.pozyczkaZ);
+  if (zPozyczki) {
+    const t = await dodajSplate(zPozyczki, { kwota: d.suma, data: d.data, konto: '', podzial_id: podzial, opis: dopisek });
+    wpisy.push({ planowana_id: '', nazwa: `Potrącone z pożyczki z ${dataKrotko(zPozyczki.data)}`, kwota: -d.suma, transakcja_id: t.id, pozyczka_id: zPozyczki.id, rodzaj: 'rata' });
+  }
   await sync.zapisz('ROZLICZENIA_OSOB', [{
-    id: uuid(), numer: d.numer, data: d.data, osoba: d.osoba, sposob: d.sposob === 'gotowka' ? 'gotówka' : 'przelew', konto: d.konto,
-    kwota: d.suma, tytul: d.sposob === 'gotowka' ? '' : d.tytul, opis: d.opis, pozycje: JSON.stringify(wpisy), podzial_id: podzial, status: 'aktywne',
+    id: uuid(), numer: d.numer, data: d.data, osoba: d.osoba, sposob: { gotowka: 'gotówka', potracenie: 'z pożyczki' }[d.sposob] || 'przelew', konto: d.konto,
+    kwota: d.suma, tytul: d.sposob === 'przelew' ? d.tytul : '', opis: d.opis, pozycje: JSON.stringify(wpisy), podzial_id: podzial, status: 'aktywne',
   }]);
   await wczytajDane();
 }

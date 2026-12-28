@@ -58,20 +58,21 @@ export const KOLORY = ['#CDE6DF', '#F3DDA9', '#E8D2E2', '#D2E3F3', '#DDE8C6', '#
 
 /** Konta. Konto prywatne (atrybut „prywatne”) widzą tylko użytkownicy z dostępem do transakcji prywatnych;
  *  wpisy na nim mają podmiot „Prywatne” (serwer ukrywa je przed pozostałymi). */
-export const konta = (zArchiwum = false) => lista('konta', zArchiwum).map((k, i) => {
+// zPrywatnymi: prywatne konta do wyboru także dla Olka (np. spłata z gotówki Dariusa) – ich stanu dalej nie widzi
+export const konta = (zArchiwum = false, zPrywatnymi = false) => lista('konta', zArchiwum).map((k, i) => {
   const a = atrybuty(k);
   const prywatne = a.prywatne === true || a.prywatne === 'true';
   return {
     ...k, waluta: a.waluta || '', kolor: a.kolor || KOLORY_KONT[i % KOLORY_KONT.length], typKonta: a.typ || 'bank',
     podmiot: prywatne ? 'Prywatne' : (a.podmiot || ''), wirtualne: Boolean(a.wirtualne) || a.typ === 'skarbonka', prywatne,
   };
-}).filter(k => !k.prywatne || mozePrywatne());
+}).filter(k => !k.prywatne || zPrywatnymi || mozePrywatne());
 export const czyKontoPrywatne = nazwa => Boolean(lista('konta', true).find(k => k.nazwa === nazwa && (atrybuty(k).prywatne === true || atrybuty(k).prywatne === 'true')));
 /** Status nowego wpisu na koncie: gotówka nie czeka na wyciąg, Skarbonka to tylko zapis. */
 export const BEZ_WYCIAGU = 'bez wyciągu';
 export function statusDlaKonta(konto, poprzedni = '') {
   if (!konto) return poprzedni && poprzedni !== 'anulowana' ? poprzedni : 'bez ruchu na koncie';
-  const k = konta(true).find(x => x.nazwa === konto);
+  const k = konta(true, true).find(x => x.nazwa === konto);
   if (k?.wirtualne) return 'bez ruchu na koncie';
   if (k?.typKonta === 'gotowka') return BEZ_WYCIAGU;
   if (!poprzedni || ['anulowana', BEZ_WYCIAGU, 'bez ruchu na koncie'].includes(poprzedni)) return 'oczekuje na wyciąg';

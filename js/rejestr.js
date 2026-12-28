@@ -69,7 +69,7 @@ function render(arg) {
   <section class="ekran rejestr">
     <h1>Rozliczenia</h1>
     ${zakladkiRozliczen('rejestr')}
-    <p class="wstep">Rozliczenia z ludźmi: spłaty pożyczek i wypłaty. Rozliczenie zbiorcze (kilka pozycji naraz, przelewem z kodem QR albo gotówką) robisz w <a href="#planowane">Planowanych</a> – zaznacz pozycje i kliknij „Rozlicz zaznaczone”.</p>
+    <p class="wstep">Rozliczenia z ludźmi: spłaty pożyczek i wypłaty. Rozliczenie zbiorcze (kilka pozycji naraz, przelewem z kodem QR albo gotówką) robisz w <a href="#planowane">Planowanych</a> albo w <a href="#pozyczki">Pożyczkach</a> („Jestem winien”) – zaznacz pozycje i kliknij „Rozlicz zaznaczone”.</p>
     <div class="filtry-rejestru">
       <label class="pole"><span class="etykieta">Osoba</span><select name="rj-osoba"><option value="">Wszystkie osoby</option>
         ${osoby.map(o => `<option ${norm(o) === norm(stan.osoba) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
@@ -95,7 +95,7 @@ function htmlWpisu({ r, rodzaje }) {
     <details>
       <summary>
         <span class="srodek"><span class="tytul">${esc(r.osoba || '(bez osoby)')}</span>
-          <span class="opis"><b>${esc(r.numer)}</b> · ${esc(dataSlownie ? dataSlownie(r.data) : r.data)} · ${esc(r.sposob === 'gotówka' ? 'gotówka' : 'przelew')} · ${esc(r.konto || '')}</span>
+          <span class="opis"><b>${esc(r.numer)}</b> · ${esc(dataSlownie ? dataSlownie(r.data) : r.data)} · ${esc(r.sposob || 'przelew')}${r.konto ? ' · ' + esc(r.konto) : ''}</span>
           <span class="etykiety"><span class="znacznik">${esc(etyk)}</span><span class="znacznik">${poz.length} ${odmiana(poz.length, 'pozycja', 'pozycje', 'pozycji')}</span></span>
           ${r.opis ? `<span class="opis">${esc(r.opis)}</span>` : ''}</span>
         <b class="kwota-wiersza">${esc(kwotaTxt(Number(r.kwota) || 0))}</b>

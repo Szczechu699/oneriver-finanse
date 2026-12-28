@@ -10,6 +10,8 @@ import {
   dane, wczytajDane, konta, kolorKonta, RODZAJE_POZYCZEK, stronaPozyczki, harmonogram, stanPozyczki, ikona, kolorKategorii,
   statusDlaKonta, glowne, podrzedne, podmioty,
 } from './dane.js';
+import { htmlZalacznikow } from './podglad.js';
+import { przelewZbiorczy } from './przelew.js';
 
 const PUSTA_TRANSAKCJA = {
   id: '', typ: '', id_pary: '', podzial_id: '', data_operacji: '', konto: '', kwota: 0, waluta: 'PLN', kurs: '', kwota_pln: '',
@@ -147,6 +149,14 @@ export async function cofnijSplate(t) {
 // ── ekran: rejestr pożyczek ──
 
 let zakladka = 'do-odzyskania';
+const zazn = new Set();   // „Jestem winien”: zaznaczone do rozliczenia
+
+const transakcjaPozyczki = p => dane.transakcje.find(t => t.id === p.transakcja_id);
+const opisPozyczki = p => p.opis || transakcjaPozyczki(p)?.opis || p.kategoria || RODZAJE_POZYCZEK[p.rodzaj]?.krotko || 'Pożyczka';
+const mozeRozliczyc = p => p.status === 'aktywna' && stronaPozyczki(p) === 'do-oddania' && (p.waluta || 'PLN') === 'PLN' && stanPozyczki(p).pozostalo > 0;
+/** Pozycja do przelewZbiorczy: cała reszta pożyczki jako „rata” (spłata bez wskazanej raty – raty uzgadniają się z sumy spłat). */
+const doRozliczenia = p => ({ id: '', rodzaj: 'rata', pozyczka_id: p.id, nazwa: `${opisPozyczki(p)}, ${dataKrotko(p.data)}`, kontrahent: p.osoba,
+  kwota: stanPozyczki(p).pozostalo, waluta: 'PLN', konto: '', podmiot: p.podmiot || '' });
 
 const sumaWalut = mapa => Object.entries(mapa).filter(([, v]) => Math.abs(v) >= 0.005).map(([w, v]) => kwotaTxt(v, w)).join(' + ') || kwotaTxt(0);
 
@@ -213,6 +223,7 @@ export function render(arg) {
       ${[['do-odzyskania', 'Pożyczyłem'], ['do-oddania', 'Jestem winien'], ['zakonczone', 'Zakończone']].map(([z, e]) =>
         `<button type="button" role="tab" data-akcja="zakladka" data-v="${z}" aria-selected="${zakladka === z}">${e}</button>`).join('')}
     </div>
+    ${pasekZaznaczonych()}
     ${widoczne.length ? `<div class="karty-pozyczek">${widoczne.map(p => kartaPozyczki(p, stany.get(p.id))).join('')}</div>` : `
       <div class="pusto-duze"><p>${{
         'do-odzyskania': 'Nikt nie jest Ci winien pieniędzy.',
@@ -222,17 +233,39 @@ export function render(arg) {
   </section>`;
 }
 
+function pasekZaznaczonych() {
+  [...zazn].forEach(id => { const p = dane.pozyczki.find(x => x.id === id); if (!p || !mozeRozliczyc(p)) zazn.delete(id); });
+  if (zakladka !== 'do-oddania' || !zazn.size) return '';
+  const wybrane = [...zazn].map(id => dane.pozyczki.find(x => x.id === id));
+  const suma = zaokr(wybrane.reduce((s, p) => s + stanPozyczki(p).pozostalo, 0));
+  return `<div class="pasek-masowy">
+    <span>Zaznaczone: <b>${wybrane.length}</b> · razem <b>${esc(kwotaTxt(suma))}</b></span>
+    <button type="button" class="przycisk-maly" data-akcja="rozlicz-poz">Rozlicz zaznaczone</button>
+    <button type="button" class="przycisk-maly drugorzedny" data-akcja="odznacz-poz">✕ Odznacz</button>
+  </div>`;
+}
+
 function kartaPozyczki(p, s) {
   const plus = stronaPozyczki(p) === 'do-odzyskania';
+  const t = transakcjaPozyczki(p);
   const termin = s.nastepna
-    ? `${s.raty.length > 1 ? 'Następna rata' : 'Termin zwrotu'} ${dataKrotko(s.nastepna.nastepna_data)}: ${kwotaTxt(doZaplatyRaty(p, s.nastepna), p.waluta)}`
-    : (p.status === 'aktywna' ? 'Bez terminu zwrotu' : { 'spłacona': 'Spłacona', 'zamknięta': 'Zamknięta bez pełnej spłaty' }[p.status] || p.status);
-  return `<a class="karta-pozyczki ${plus ? 'pozyczka-plus' : 'pozyczka-minus'}" href="#pozyczka/${encodeURIComponent(p.id)}">
-    <span class="gora-karty"><b>${esc(p.osoba)}</b><span>${esc(RODZAJE_POZYCZEK[p.rodzaj]?.krotko || '')}, ${esc(dataKrotko(p.data))}</span></span>
-    <span class="kwoty-karty"><b>${esc(kwotaTxt(s.pozostalo, p.waluta))}</b> zostało z ${esc(kwotaTxt(s.kwota, p.waluta))}</span>
-    <span class="pasek"><span style="width:${(s.procent * 100).toFixed(1)}%"></span></span>
-    <span class="dol-karty">${esc(termin)}${s.poTerminie ? ` <span class="znacznik anul">${s.poTerminie} po terminie</span>` : ''}</span>
-  </a>`;
+    ? `${s.raty.length > 1 ? 'Następna rata' : 'Termin'} ${dataKrotko(s.nastepna.nastepna_data)}`
+    : (p.status === 'aktywna' ? 'Bez terminu' : { 'spłacona': 'Spłacona', 'zamknięta': 'Zamknięta bez pełnej spłaty' }[p.status] || p.status);
+  // zakup za mnie to zwykły wydatek – otwiera się jak w Transakcjach; pozostałe pożyczki – szczegóły
+  const cel = p.rodzaj === 'zakup-za-mnie' && t ? `#edytuj/${encodeURIComponent(t.id)}` : `#pozyczka/${encodeURIComponent(p.id)}`;
+  const czesciowo = s.splacono > 0.005;
+  return `<article class="karta-pozyczki ${plus ? 'pozyczka-plus' : 'pozyczka-minus'}">
+    ${mozeRozliczyc(p) ? `<label class="wybor-planu wybor-pozyczki" title="Zaznacz do rozliczenia"><input type="checkbox" name="zazn-poz" value="${esc(p.id)}" ${zazn.has(p.id) ? 'checked' : ''} aria-label="Zaznacz: ${esc(opisPozyczki(p))}"></label>` : ''}
+    <a class="tresc-karty" href="${cel}">
+      <span class="opis-karty">${esc(opisPozyczki(p))}</span>
+      <span class="kto-karty">${esc(p.osoba)} · ${esc(RODZAJE_POZYCZEK[p.rodzaj]?.krotko || '')} · ${esc(dataKrotko(p.data))}${p.kategoria ? ' · ' + esc(p.kategoria) : ''}</span>
+      <span class="kwoty-karty"><b>${esc(kwotaTxt(s.pozostalo, p.waluta))}</b>${czesciowo ? ` zostało z ${esc(kwotaTxt(s.kwota, p.waluta))}` : ''}</span>
+      ${czesciowo ? `<span class="pasek"><span style="width:${(s.procent * 100).toFixed(1)}%"></span></span>` : ''}
+    </a>
+    ${t?.zalacznik ? `<span class="zalaczniki-karty">${htmlZalacznikow(t.zalacznik)}</span>` : ''}
+    <span class="dol-karty"><span>${esc(termin)}${s.poTerminie ? ' <span class="znacznik anul">po terminie</span>' : ''}</span>
+      <a href="#pozyczka/${encodeURIComponent(p.id)}">Spłaty i raty</a></span>
+  </article>`;
 }
 
 // ── ekran: szczegóły pożyczki ──
@@ -453,6 +486,13 @@ export async function klik(e) {
   const { akcja, v } = b.dataset;
   if (akcja === 'zakladka') { zakladka = v; bezSkoku(() => render()); return; }
   if (akcja === 'osoba-poz') { osobaWyb = v; bezSkoku(() => render()); return; }
+  if (akcja === 'odznacz-poz') { zazn.clear(); bezSkoku(() => render()); return; }
+  if (akcja === 'rozlicz-poz') {
+    const poz = [...zazn].map(id => dane.pozyczki.find(x => x.id === id)).filter(Boolean).map(doRozliczenia);
+    if (await przelewZbiorczy(poz)) zazn.clear();
+    bezSkoku(() => render());
+    return;
+  }
   const id = decodeURIComponent(location.hash.split('/')[1] || '');
   const p = dane.pozyczki.find(x => x.id === id);
   if (!p) return;
@@ -502,4 +542,10 @@ export async function klik(e) {
   bezSkoku(() => render(p.id));
 }
 
-export const ekran = { render, klik };
+function zmiana(e) {
+  if (e.target.name !== 'zazn-poz') return;
+  if (e.target.checked) zazn.add(e.target.value); else zazn.delete(e.target.value);
+  bezSkoku(() => render());
+}
+
+export const ekran = { render, klik, zmiana };

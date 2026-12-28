@@ -504,7 +504,7 @@ export function renderDodaj(trasa = null, id = null) {
       const g = grupaDla(id);
       if (!g) return brak('Nie ma takiej transakcji', 'Mogła zostać usunięta z arkusza.', '#lista', 'Lista transakcji');
       f = formularzZGrupy(g);
-      if (/^#wydarzenie\//.test(window.__orPoprzedni || '')) f.powrot = window.__orPoprzedni;
+      if (/^#(wydarzenie\/|pozyczki$)/.test(window.__orPoprzedni || '')) f.powrot = window.__orPoprzedni;
     }
   } else if (trasa === 'plan') {
     if (!f || f.planId !== id) {
@@ -893,6 +893,8 @@ async function dodajPliki(lista_, zAparatu) {
 
 function blad(kwota) {
   if (!(kwota > 0)) return 'Wpisz kwotę większą od zera.';
+  const pozT = f.tryb === 'edycja' && dane.pozyczki.find(p => p.transakcja_id === f.oryginaly[0]?.id);
+  if (pozT && Math.abs(kwota - Number(pozT.kwota)) > 0.005) return 'To wpis pożyczki – kwotę zmienisz w Pożyczki → Spłaty i raty → Edytuj.';
   if (f.dowod === 'faktura' && !czyPlan() && !czyMiedzyKontami() && !czyPozyczka() && !f.nr_dokumentu.trim()) return 'Wpisz numer faktury.';
   if (czyPozyczka()) {
     const p = f.pozyczka;
